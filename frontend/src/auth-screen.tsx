@@ -3,18 +3,13 @@ import { ArrowLeft, BookKey, Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { save, type Session, type SignInDetails } from './api';
 import { Brand, EditForm, Label, value } from './ui';
 
-export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session) => void; message?: string }) {
+export function AuthScreen({ onSignIn, message, platform }: { platform: boolean; onSignIn: (session: Session) => void; message?: string }) {
   const [mode, setMode] = useState<'login' | 'activate'>('login');
-  const [platform, setPlatform] = useState(false);
   const [visible, setVisible] = useState(false);
   const [activated, setActivated] = useState(false);
   const [details, setDetails] = useState<SignInDetails>();
   const matchingDetails = details && (details.workspace === null) === platform ? details : undefined;
 
-  function changePortal(nextPlatform: boolean) {
-    setPlatform(nextPlatform);
-    setVisible(false);
-  }
   return <main className="entrance">
     <section className="entrance-art" aria-label="Hisaab Kitaab">
       <div className="cover-frame">
@@ -30,23 +25,18 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
     <section className="entrance-content">
       <header className="entrance-nav"><Brand/></header>
       <div className="welcome" key={mode}>
-        {mode === 'login' && <div className="segmented sign-in-options" role="group" aria-label="Sign-in options">
-          <button type="button" aria-pressed={!platform} onClick={() => changePortal(false)}>Workspace</button>
-          <button type="button" aria-pressed={platform} onClick={() => changePortal(true)}>Superadmin</button>
-        </div>}
         <h2>{mode === 'activate' ? 'Activate your account' : platform ? 'Superadmin sign-in' : 'Open your ledger'}</h2>
         <p>{mode === 'activate' ? 'Use the one-time invitation code to set your password for the first time.'
           : platform ? 'Sign in to manage landlord and property-manager workspaces.'
             : 'Sign in to manage your property accounts or view your monthly statements.'}</p>
         {message && !activated && <div className="notice" role="status">{message}</div>}
-        {activated && mode === 'login' && <div className="notice success" role="status">Account activated. You can sign in now.</div>}
-        <EditForm key={platform ? 'superadmin' : 'workspace'} label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
+        {activated && mode === 'login' && <div className="notice success" role="status">Account activated. {details && !matchingDetails ? 'Use the sign-in page for your account.' : 'You can sign in now.'}</div>}
+        <EditForm label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
           if (mode === 'activate') {
             const signIn = await save<SignInDetails | undefined>('/activate', '', 'POST', {
               code: value(form, 'code'), password: form.get('password'), returnSignInDetails: true,
             });
             setDetails(signIn);
-            if (signIn) setPlatform(signIn.workspace === null);
             setActivated(true); setMode('login'); setVisible(false);
           } else {
             onSignIn(await save<Session>('/login', '', 'POST', {

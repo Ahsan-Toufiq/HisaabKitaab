@@ -2,9 +2,10 @@
 
 ## Current State & Next Exact Step
 Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.1. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
-Next: when an owned hostname is selected, configure the static custom domain, DNS and API origin, then verify HTTPS sign-in.
+Next: deploy the separate /admin entry page and verify both portals live.
 
 ## Current release
+- [~] Dedicated superadmin sign-in at /admin
 - [x] Provisional PDFs and fresh exports when entries change
 - [x] Username migration and property, unit and lease editing
 - [x] Monthly notes, archived PDFs and carry-forward explanation

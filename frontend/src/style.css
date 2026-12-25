@@ -59,7 +59,6 @@ h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .welcome .edit-form { gap: 14px; }
 .welcome .edit-form > .button { width: 100%; justify-content: space-between; }
 .switch-login { margin-top: 16px; }
-.sign-in-options { margin-bottom: 20px; }
 .first-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-top: 15px; color: var(--ink-soft); font-size: .77rem; }
 .first-time .text-button { text-decoration: underline; text-underline-offset: 3px; }
 .password-wrap { position: relative; }

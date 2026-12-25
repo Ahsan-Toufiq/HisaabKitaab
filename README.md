@@ -14,7 +14,7 @@ HK_PLATFORM_NAME='Your name' HK_PLATFORM_LOGIN='your-login' npm run bootstrap
 npm run api
 ```
 
-In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173`. Enter the platform activation code in **Activate account**, then choose **Superadmin** to sign in. Set up the first organization with the landlord’s name and username. A blank organization name uses the landlord’s name. Usernames are unique across the platform and case-insensitive. Share the one-time code privately using **Copy invitation**. After activation, users sign in with their username and password. The API resolves organisation membership from the authenticated user.
+In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173/admin` for the superadmin portal. Enter the platform activation code in **Activate account**, then sign in on the same page. Landlords, managers and residents use the root page. Set up the first organization with the landlord’s name and username. A blank organization name uses the landlord’s name. Usernames are unique across the platform and case-insensitive. Share the one-time code privately using **Copy invitation**. After activation, users sign in with their username and password. The API resolves organisation membership from the authenticated user.
 
 ## Billing behavior
 

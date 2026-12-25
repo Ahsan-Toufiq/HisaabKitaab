@@ -87,10 +87,11 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
 }
 
 function App() {
+  const platform = /^\/admin(?:\.html|\/)?$/.test(window.location.pathname);
   const [session, setSession] = useState<Session>();
   const [message, setMessage] = useState<string>();
   return session ? <Workspace session={session} logout={notice => { setSession(undefined); setMessage(notice); }}/>
-    : <AuthScreen onSignIn={setSession} message={message}/>;
+    : <AuthScreen platform={platform} onSignIn={setSession} message={message}/>;
 }
 
 createRoot(document.getElementById('root')!).render(<App/>);
