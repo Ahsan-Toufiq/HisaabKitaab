@@ -1,15 +1,15 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-API 0.2.0 and the new workspace are live. Verified six sample leases and live edits, sign-in and retrieval of the exact original PDF.
-Next: verify the explicit save link in production Chromium after suppressing an automatic download.
+Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.0. Desktop/mobile sign-in, property and lease edits, revised PDFs, archive retrieval and the manual save fallback passed production Chromium. Six sample leases verified.
+Next: when an owned hostname is selected, configure the static custom domain, DNS and API origin; verify HTTPS sign-in.
 
 ## Current release
 - [x] Username migration and property, unit and lease editing
 - [x] Monthly notes, archived PDFs and carry-forward explanation
 - [x] Directional page turns, opening cover and reduced motion
 - [x] Scoped sample records and live workflow verification
-- [~] Direct save link for browsers that suppress automatic downloads
+- [x] Direct save link for browsers that suppress automatic downloads
 
 ## Foundation
 - [x] Private repo, transparent navy/brass mark, dedicated PostgreSQL schema and roles
