@@ -3,7 +3,7 @@ export function indexMonth(value) {
   return year * 12 + month - 1;
 }
 
-function labelMonth(index) {
+export function labelMonth(index) {
   return String(Math.floor(index / 12)) + '-' + String(index % 12 + 1).padStart(2, '0');
 }
 
@@ -87,4 +87,14 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     earlierMissing += missing.length;
   }
   return { current: history.at(-1) ?? null, history: history.reverse() };
+}
+
+
+const ledgerDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export const billingToday = () => ledgerDate.format(new Date());
+
+export function isOverdue(balance, dueDate, today) {
+  return balance < 0 && Boolean(dueDate && dueDate < today);
 }

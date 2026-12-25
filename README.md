@@ -20,6 +20,7 @@ In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173/admin` f
 
 - Landlords can set an optional monthly due day and payment instructions under **Properties → Edit property**. A due day beyond the end of a month uses its last day. Current settings appear on the online statement and every newly generated PDF for that property. The activity log retains each issued copy.
 
+- The ledger marks a statement **Overdue** when its configured due date has passed in Pakistan and the selected month's balance is still due. Pending entries remain visible even when a recorded balance is overdue. **Statement month** lists regular billed months through the current month and months with saved statement activity. Future months stay restricted for residents.
 - Periods are calendar months in Pakistan Standard Time. The ledger records PKR in integer paisa and supports leases with inclusive first and last billed months.
 - Base rent changes take effect in the specified month. Fixed charges recur at a configurable interval. Variable charges require an amount or an explicit zero for each scheduled period.
 - A shared rule distributes one total among its selected units or current leases. Custom weights must total 100%. Equal and weighted shares use largest-remainder rounding, so they sum to the original bill. A vacant unit or ended tenant's share stays with the property.

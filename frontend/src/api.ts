@@ -25,6 +25,8 @@ export type Statement = {
   activity: { kind: 'payment' | 'adjustment'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
+  overdue: boolean;
+  statementMonths: string[];
   dueDate: string | null;
   paymentInstructions: string;
   note: { body: string; color: string } | null;

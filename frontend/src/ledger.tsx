@@ -62,7 +62,8 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const [count, setCount] = useState(1);
   const { user } = session;
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
-  const { lease, current, history, note, dueDate, paymentInstructions } = result.data;
+  const { lease, current, history, note, dueDate, paymentInstructions, overdue, statementMonths } = result.data;
+  const months = [...new Set([month, ...(statementMonths ?? history.map(row => row.month))])].sort().reverse();
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
@@ -71,8 +72,13 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div><div className="eyebrow">{lease.property} <span>·</span> Unit {lease.label}</div><h2>{lease.resident}</h2>
         <p>{monthLabel(month)} statement{dueDate && <> · Due <time dateTime={dueDate}>{new Intl.DateTimeFormat('en-GB',
           { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(dueDate + 'T00:00:00Z'))}</time></>}</p></div>
-      <span className={'status ' + current.status}>{statuses[current.status]}</span>
+      <span className={'status ' + (overdue ? 'overdue' : current.status)}>{overdue ? 'Overdue' : statuses[current.status]}</span>
     </header>
+    <div className="statement-period">
+      <Label title="Statement month"><select value={month} onChange={event => setMonth(event.target.value)}>
+        {months.map(period => <option value={period} key={period}>{monthLabel(period)}</option>)}
+      </select></Label>
+    </div>
     <div className="summary-grid">
       <div><span>{current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Credit carried forward' : 'Opening balance'}</span><strong>{money(Math.abs(current.opening))}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
@@ -118,11 +124,6 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       {note && <p className="bill-note" style={{ color: note.color }}>{note.body}</p>}
       {can(user, 'billing') && <button className="button small" onClick={() => setAction('note')}>{note ? 'Edit note' : 'Add note'}</button>}
     </section>}
-    {history.length > 1 && <div className="line-section">
-      <Label title="Statement history"><select value={month} onChange={event => setMonth(event.target.value)}>
-        {history.map(row => <option value={row.month} key={row.month}>{monthLabel(row.month)} · {statuses[row.status]}</option>)}
-      </select></Label>
-    </div>}
     {user.role === 'admin' && <details className="lease-options">
       <summary>Lease settings</summary>
       <div className="button-row">

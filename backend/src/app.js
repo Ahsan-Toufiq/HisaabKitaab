@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
+import { billingToday } from './billing.js';
 import { createPool, transaction } from './db.js';
 import { limit, registerAuth, requireAccess } from './auth.js';
 import { HttpError, required } from './errors.js';
@@ -47,14 +48,14 @@ export function createHkApi({
   async function bill(req, pdf = false) {
     requireAccess(req.user, req.user.role === 'resident' ? 'resident' : pdf ? 'invoices' : 'read');
     const period = month.parse(req.query.month);
-    if (req.user.role === 'resident') {
-      const present = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit' }).format(new Date());
-      if (period > present) throw new HttpError(404, 'That monthly statement is not available yet.');
+    const today = billingToday();
+    if (req.user.role === 'resident' && period > today.slice(0, 7)) {
+      throw new HttpError(404, 'That monthly statement is not available yet.');
     }
     const id = uuid.parse(req.params.id);
     if (pdf) await limit(pool, 'issue-pdf:' + req.user.id, 120);
     return transaction(pool, async db => {
-      const result = await loadLedger(db, req.user, id, period);
+      const result = await loadLedger(db, req.user, id, period, { today, includeMonths: !pdf });
       if (pdf) {
         const bytes = await renderInvoice(result);
         const issued = required(await db.query(`INSERT INTO hisaab_kitaab.issued_invoices(org_id,lease_id,month,pdf)

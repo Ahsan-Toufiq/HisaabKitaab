@@ -163,6 +163,8 @@ h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .notice.success { background: #e8edf4; border-color: #d2dbe8; color: #283f60; }
 .notice .text-button { margin-left: 10px; }
 .status { display: inline-block; flex: 0 0 auto; font-size: .69rem; font-weight: 820; padding: 4px 8px; background: #eeeae0; color: #4e4735; border: 1px solid #e3dece; border-radius: 30px; max-width: 100%; }
+.status.overdue { background: #eee6f1; color: #543465; border-color: #d9c7e2; }
+.statement-period { max-width: 240px; margin-bottom: 16px; }
 .status.settled,.status.credit { background: #e8edf4; color: #2b486d; border-color: #d6dfed; }
 .status.due,.status.draft,.status.carried,.status.partial { background: #f3ebd9; color: #5b4829; border-color: #e7dbbb; }
 .empty { display: grid; justify-items: center; gap: 9px; text-align: center; padding: 36px 9px; color: var(--ink-soft); }

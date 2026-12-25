@@ -1,8 +1,8 @@
 import { HttpError, required } from './errors.js';
-import { calculateLedger } from './billing.js';
+import { billingToday, calculateLedger, indexMonth, isOverdue, labelMonth } from './billing.js';
 import { billingMonth } from './validation.js';
 
-export async function loadLedger(db, user, id, month) {
+export async function loadLedger(db, user, id, month, { today = billingToday(), includeMonths = false } = {}) {
   const residentLease = user.role === 'resident' ? user.lease_id : null;
   const { due_day: dueDay, payment_instructions: paymentInstructions, ...lease } = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
     l.start_month::text,l.end_month::text,u.label,p.name AS property,p.address,o.name AS organization,
@@ -42,9 +42,33 @@ export async function loadLedger(db, user, id, month) {
   const [year, monthNumber] = month.split('-').map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const dueDate = dueDay === null ? null : month + '-' + String(Math.min(dueDay, lastDay)).padStart(2, '0');
-  return {
-    dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
-    ...calculateLedger({ lease, terms: terms.rows, rules: rules.rows, entries: entries.rows,
-      expenses: expenses.rows, movements: movements.rows }, month),
+  const ledger = calculateLedger({ lease, terms: terms.rows, rules: rules.rows, entries: entries.rows,
+    expenses: expenses.rows, movements: movements.rows }, month);
+  const result = {
+    ...ledger, dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
+    overdue: isOverdue(ledger.current.balance, dueDate, today),
   };
+  if (includeMonths) result.statementMonths = await listStatementMonths(db, user, lease, today);
+  return result;
+}
+
+async function listStatementMonths(db, user, lease, today) {
+  const result = await db.query(`SELECT DISTINCT to_char(records.month, 'YYYY-MM') AS month FROM (
+      SELECT month FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT month FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT month FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>''
+      UNION ALL SELECT month FROM hisaab_kitaab.issued_invoices WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT effective_month FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT e.month FROM hisaab_kitaab.variable_entries e
+        JOIN hisaab_kitaab.rule_targets t ON (t.org_id,t.property_id,t.rule_id)=(e.org_id,e.property_id,e.rule_id)
+        JOIN hisaab_kitaab.charge_rules r ON (r.org_id,r.property_id,r.id)=(e.org_id,e.property_id,e.rule_id)
+        WHERE e.org_id=$1 AND e.property_id=$3 AND t.unit_id=$4 AND (t.lease_id IS NULL OR t.lease_id=$2)
+          AND e.month<=$6 AND e.month>=r.start_month AND (r.end_month IS NULL OR e.month<=r.end_month)
+    ) records WHERE records.month BETWEEN $5 AND $7`,
+  [user.org_id, lease.id, lease.property_id, lease.unit_id, lease.start_month, lease.end_month ?? '2099-12-01',
+    user.role === 'resident' ? billingMonth(today.slice(0, 7)) : '2099-12-01']);
+  const months = new Set(result.rows.map(row => row.month));
+  const lastRegularMonth = Math.min(indexMonth(today), lease.end_month ? indexMonth(lease.end_month) : Infinity);
+  for (let index = indexMonth(lease.start_month); index <= lastRegularMonth; index++) months.add(labelMonth(index));
+  return [...months].sort().reverse();
 }

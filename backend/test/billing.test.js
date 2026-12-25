@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocate, calculateLedger, isScheduled } from '../src/billing.js';
+import { allocate, calculateLedger, isOverdue, isScheduled } from '../src/billing.js';
 
 test('shared allocations conserve every paisa and break equal remainders consistently', () => {
   const equal = [{ unit_id: 'b', weight: 1 }, { unit_id: 'a', weight: 1 }, { unit_id: 'c', weight: 1 }];
@@ -40,4 +40,14 @@ test('carry-forward recalculates across rent changes, arrears, credits and an en
   assert.equal(current.charges, 0);
   assert.equal(current.balance, 4500);
   assert.equal(current.status, 'credit');
+});
+
+
+test('an outstanding balance is overdue only after its configured due date', () => {
+  assert.equal(isOverdue(-5000, '2025-02-28', '2025-03-01'), true);
+  assert.equal(isOverdue(-5000, '2025-02-28', '2025-02-28'), false);
+  assert.equal(isOverdue(-5000, '2025-02-28', '2025-02-27'), false);
+  assert.equal(isOverdue(-5000, null, '2025-03-01'), false);
+  assert.equal(isOverdue(0, '2025-02-28', '2025-03-01'), false);
+  assert.equal(isOverdue(5000, '2025-02-28', '2025-03-01'), false);
 });
