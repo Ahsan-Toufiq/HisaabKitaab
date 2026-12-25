@@ -7,3 +7,5 @@ GRANT UPDATE ON hisaab_kitaab.organizations, hisaab_kitaab.leases, hisaab_kitaab
 GRANT DELETE ON hisaab_kitaab.sessions, hisaab_kitaab.invitations,
   hisaab_kitaab.rate_limits TO hk_runtime;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA hisaab_kitaab TO hk_runtime;
+GRANT UPDATE ON hisaab_kitaab.properties, hisaab_kitaab.units, hisaab_kitaab.rent_terms,
+  hisaab_kitaab.invoice_notes TO hk_runtime;

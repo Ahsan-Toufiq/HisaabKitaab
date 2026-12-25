@@ -1,0 +1,65 @@
+import { z } from 'zod';
+import { requireAccess } from './auth.js';
+import { HttpError, required } from './errors.js';
+import { billingMonth, cents, month, name, note, paging, uuid } from './validation.js';
+
+const cnic = z.string().trim().regex(/^(?:\d{13}|\d{5}-\d{7}-\d|)$/, 'Enter a 13-digit CNIC.')
+  .transform(value => value ? value.replaceAll('-', '').replace(/^(\d{5})(\d{7})(\d)$/, '$1-$2-$3') : null);
+const phone = z.string().trim().max(24).refine(value => !value ||
+  (/^\+?[\d ()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))), 'Enter a phone number with 7–15 digits.');
+export const leaseDetails = z.object({ resident: name, start: month, end: month.optional(), amount: cents,
+  cnic: cnic.optional(), phone: phone.optional() });
+
+export async function checkOccupancy(db, org, unit, start, end, except = null) {
+  if (end && end < start) throw new HttpError(422, 'The last billed month must follow or match the first.');
+  const overlap = await db.query(`SELECT 1 FROM hisaab_kitaab.leases WHERE org_id=$1 AND unit_id=$2
+    AND id IS DISTINCT FROM $5::uuid AND (end_month IS NULL OR end_month >= $3)
+    AND ($4::date IS NULL OR start_month <= $4) LIMIT 1`, [org, unit, start, end, except]);
+  if (overlap.rowCount) throw new HttpError(409, 'This unit already has a lease during that period.');
+}
+
+export function registerLeaseRecords(router, pool, mutation) {
+  mutation(router, pool, 'patch', '/properties/:id', 'admin', z.object({ name, address: note }), async (db, org, body, id) => {
+    required(await db.query('UPDATE hisaab_kitaab.properties SET name=$3,address=$4 WHERE org_id=$1 AND id=$2 RETURNING id',
+      [org, id, body.name, body.address]));
+    return { event: 'property.updated', details: { id, ...body } };
+  });
+  mutation(router, pool, 'patch', '/units/:id', 'admin', z.object({ label: name }), async (db, org, body, id) => {
+    required(await db.query('UPDATE hisaab_kitaab.units SET label=$3 WHERE org_id=$1 AND id=$2 RETURNING id', [org, id, body.label]));
+    return { event: 'unit.updated', details: { id, label: body.label } };
+  });
+  router.get('/units/:id/leases', async (req, res) => {
+    requireAccess(req.user, 'read');
+    const { page } = paging.parse(req.query);
+    const id = uuid.parse(req.params.id);
+    const org = req.user.org_id;
+    required(await pool.query('SELECT id FROM hisaab_kitaab.units WHERE org_id=$1 AND id=$2', [org, id]));
+    const result = await pool.query(`SELECT l.id,l.resident,l.start_month::text,l.end_month::text,
+      CASE WHEN $3 THEN l.phone END AS phone, CASE WHEN $3 THEN l.cnic END AS cnic,
+      (SELECT json_agg(json_build_object('month', t.effective_month::text, 'amount', t.amount) ORDER BY t.effective_month)
+        FROM hisaab_kitaab.rent_terms t WHERE t.org_id=l.org_id AND t.lease_id=l.id) AS terms
+      FROM hisaab_kitaab.leases l WHERE l.org_id=$1 AND l.unit_id=$2
+      ORDER BY l.start_month DESC,l.id LIMIT 26 OFFSET $4`, [org, id, req.user.role === 'admin', (page-1)*25]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+
+  mutation(router, pool, 'put', '/leases/:id/details', 'admin', leaseDetails, async (db, org, body, id) => {
+    const lease = required(await db.query('SELECT unit_id,start_month::text FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2', [org,id]));
+    const start = billingMonth(body.start);
+    const end = body.end ? billingMonth(body.end) : null;
+    await checkOccupancy(db, org, lease.unit_id, start, end, id);
+    const conflict = await db.query(`SELECT 1 FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2 AND (month<$3 OR month>$4)
+      UNION ALL SELECT 1 FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<$3
+      UNION ALL SELECT 1 FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2 AND effective_month<>$5 AND (effective_month<=$3 OR effective_month>$4)
+      UNION ALL SELECT 1 FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>'' AND month<$3
+      UNION ALL SELECT 1 FROM hisaab_kitaab.rule_targets t JOIN hisaab_kitaab.charge_rules r ON r.id=t.rule_id AND r.org_id=t.org_id
+        WHERE t.org_id=$1 AND t.lease_id=$2 AND (r.start_month<$3 OR r.start_month>$4)
+      LIMIT 1`, [org,id,start,end,lease.start_month]);
+    if (conflict.rowCount) throw new HttpError(409, 'These dates conflict with a recorded charge, payment, note or rent change.');
+    await db.query(`UPDATE hisaab_kitaab.leases SET resident=$3,start_month=$4,end_month=$5,cnic=$6,phone=$7
+      WHERE org_id=$1 AND id=$2`, [org,id,body.resident,start,end,body.cnic || null,body.phone || null]);
+    await db.query(`UPDATE hisaab_kitaab.rent_terms SET effective_month=$3,amount=$4
+      WHERE org_id=$1 AND lease_id=$2 AND effective_month=$5`, [org,id,start,body.amount,lease.start_month]);
+    return { event: 'lease.updated', details: { id, start: body.start, end: body.end, initialRent: body.amount } };
+  });
+}

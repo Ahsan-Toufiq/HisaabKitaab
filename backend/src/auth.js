@@ -21,7 +21,7 @@ export async function invite(db, userId) {
   return code;
 }
 
-async function limit(pool, key, max) {
+export async function limit(pool, key, max) {
   const result = await pool.query(`INSERT INTO hisaab_kitaab.rate_limits(bucket,hits,expires_at)
     VALUES ($1,1,now()+interval '15 minutes')
     ON CONFLICT (bucket) DO UPDATE SET
@@ -33,15 +33,17 @@ async function limit(pool, key, max) {
 
 export function registerAuth(router, pool, clientAddress) {
   router.post('/login', async (req, res) => {
-    const body = z.object({ workspace: z.union([slug, z.literal('')]), login, password: z.string().min(1).max(128) }).parse(req.body);
+    const body = z.object({ workspace: z.union([slug, z.literal('')]).optional(), portal: z.enum(['workspace', 'platform']).optional(), login, password: z.string().min(1).max(128) }).parse(req.body);
     await limit(pool, 'login-ip:' + clientAddress(req), 30);
-    await limit(pool, 'login-user:' + body.workspace + ':' + body.login, 8);
+    await limit(pool, 'login-user:' + body.login, 8);
     const result = await pool.query(`SELECT ${userColumns}, u.password_hash FROM hisaab_kitaab.users u
       LEFT JOIN hisaab_kitaab.organizations o ON o.id=u.org_id
-      WHERE coalesce(o.slug,'')=$1 AND u.login=$2 AND ${activeUser}`, [body.workspace, body.login]);
+      WHERE lower(u.login)=$1 AND ($2::text IS NULL OR coalesce(o.slug,'')=$2)
+        AND ($3::text IS NULL OR (u.role='platform')=($3='platform'))
+        AND ${activeUser}`, [body.login, body.workspace ?? null, body.portal ?? null]);
     const user = result.rows[0];
     const valid = await verify(user?.password_hash ?? await (dummyHash ??= hashPassword(secret())), body.password);
-    if (!user?.password_hash || !valid) throw new HttpError(401, 'The workspace code or sign-in details are incorrect.');
+    if (!user?.password_hash || !valid) throw new HttpError(401, 'The username or password is incorrect for this sign-in page.');
     const token = secret();
     const inserted = await pool.query(`INSERT INTO hisaab_kitaab.sessions(digest,user_id,expires_at)
       SELECT $1,id,now()+interval '8 hours' FROM hisaab_kitaab.users WHERE id=$2 AND password_hash=$3`,

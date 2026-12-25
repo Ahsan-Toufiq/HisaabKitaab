@@ -8,9 +8,9 @@ const statuses = {
   draft: 'Pending entries', credit: 'In credit', settled: 'Paid', partial: 'Partial payment', carried: 'Carried forward', due: 'Payment due',
 };
 
-type Action = 'payment' | 'expenses' | 'adjustment' | 'rent' | 'end';
+type Action = 'payment' | 'expenses' | 'adjustment' | 'rent' | 'end' | 'note';
 const actionTitle: Record<Action, string> = {
-  payment: 'Record payment', expenses: 'Add one-time expenses', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Set last lease month',
+  note: 'Statement note', payment: 'Record payment', expenses: 'Add one-time expenses', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Set last lease month',
 };
 
 export function Ledgers({ session, month, setMonth, revision, refresh, notify }: {
@@ -63,14 +63,14 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const [count, setCount] = useState(1);
   const { user } = session;
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
-  const { lease, current, history } = result.data;
+  const { lease, current, history, note } = result.data;
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
   async function exportInvoice() {
     setError('');
     setExporting(true);
-    try { await download('/leases/' + id + '/invoice?month=' + month, session.token, 'hisaab-kitaab-' + month + '.pdf'); }
+    try { await download('/leases/' + id + '/invoice?month=' + month, session.token, 'hisaab-kitaab-' + month + '.pdf', 'POST'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to export the statement.'); }
     finally { setExporting(false); }
   }
@@ -82,11 +82,17 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </header>
     {error && <ErrorNotice message={error}/>}
     <div className="summary-grid">
-      <div><span>Opening balance</span><strong>{money(current.opening)}</strong></div>
+      <div><span>{current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Credit carried forward' : 'Opening balance'}</span><strong>{money(Math.abs(current.opening))}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
       <div><span>Payments</span><strong>{money(current.paid)}</strong></div>
       <div className="balance"><span>{current.balance > 0 ? 'Credit balance' : 'Amount due'} · PKR</span><strong>{money(Math.abs(current.balance))}</strong></div>
     </div>
+    {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
+      <p>From {monthLabel(lease.start_month)} through {monthLabel(history[1].month)}. Amounts in PKR.</p>
+      <div className="statement-row"><span>Earlier charges</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.charges, 0))}</strong></div>
+      <div className="statement-row"><span>Recorded payments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.paid, 0))}</strong></div>
+      <div className="statement-row"><span>Balance adjustments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.adjustments, 0))}</strong></div>
+    </details>}
     <div className="button-row statement-actions">
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Add expense</button>}
@@ -109,6 +115,11 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
           <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
     </div>
+    {(note || can(user, 'billing')) && <section className="line-section">
+      <h3>Statement note</h3>
+      {note && <p className="bill-note" style={{ color: note.color }}>{note.body}</p>}
+      {can(user, 'billing') && <button className="button small" onClick={() => setAction('note')}>{note ? 'Edit note' : 'Add note'}</button>}
+    </section>}
     {history.length > 1 && <div className="line-section">
       <Label title="Statement history"><select value={month} onChange={event => setMonth(event.target.value)}>
         {history.map(row => <option value={row.month} key={row.month}>{monthLabel(row.month)} · {statuses[row.status]}</option>)}
@@ -125,7 +136,9 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     {action && <Dialog title={actionTitle[action]} close={() => setAction(undefined)}>
       <EditForm submit={async (form, key) => {
         const path = '/leases/' + id;
-        if (action === 'expenses') {
+        if (action === 'note') {
+          await save(path + '/note', session.token, 'PUT', { month, body: value(form, 'body'), color: value(form, 'color') });
+        } else if (action === 'expenses') {
           const items = Array.from({ length: count }, (_, index) => ({ title: value(form, 'title-' + index), amount: amount(form, 'amount-' + index) }));
           await save(path + '/expenses', session.token, 'POST', { month, items }, key);
         } else if (action === 'payment') {
@@ -139,7 +152,11 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
         }
         setAction(undefined); refresh(); notify('Ledger updated.');
       }}>
-        {action === 'expenses' ? <>
+        {action === 'note' ? <>
+          <Label title={'Note for ' + monthLabel(month)} hint="Appears on this month’s statement and PDF. Clear the text to remove it.">
+            <textarea name="body" defaultValue={note?.body ?? ''} rows={4} maxLength={500}/></Label>
+          <Label title="Text colour"><input type="color" name="color" defaultValue={note?.color ?? '#253650'}/></Label>
+        </> : action === 'expenses' ? <>
           <p className="quiet">{monthLabel(month)} · {lease.resident}</p>
           {Array.from({ length: count }, (_, index) => <div className="field-pair" key={index}>
             <Label title="Charge description"><input name={'title-' + index} maxLength={120} required/></Label>

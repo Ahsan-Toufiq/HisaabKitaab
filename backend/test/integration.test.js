@@ -72,16 +72,19 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   assert.deepEqual(directory.rows, [{ id: first.id, name: 'Landlord', slug: first.workspace, active: true }]);
 
   const otherWorkspace = 'other-' + suffix;
+  await post('/organizations', platform, { adminName: 'Another landlord', login: adminLogin.toUpperCase() }, 409);
+  const otherLogin = 'other-owner-' + suffix;
   const other = await post('/organizations', platform, {
-    name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: adminLogin,
+    name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: otherLogin,
   });
   await post('/organizations', platform, { name: 'Duplicate', slug: otherWorkspace, adminName: 'Landlord', login: adminLogin }, 409);
   const signInDetails = await post('/activate', undefined, { code: first.code, password, returnSignInDetails: true }, 200);
   assert.deepEqual(signInDetails, { login: adminLogin, workspace: first.workspace });
   await activate(other.code);
   const workspace = first.workspace;
-  const admin = await login(workspace.toUpperCase(), adminLogin);
-  const outsider = await login(otherWorkspace, adminLogin);
+  const admin = (await post('/login', undefined, { portal: 'workspace', login: adminLogin, password }, 200)).token;
+  await post('/login', undefined, { portal: 'platform', login: adminLogin, password }, 401);
+  const outsider = await login(otherWorkspace, otherLogin);
   assert.equal((await request('/me', { token: admin })).workspace, workspace);
   assert.equal((await request('/me', { token: outsider })).workspace, otherWorkspace);
   await request('/organizations', { token: admin, status: 403 });
@@ -99,17 +102,34 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await request(prefix + '/ledger?month=' + month, { token: outsider, status: 404 });
   await request('/leases?sort=invalid', { token: outsider }).then(page => assert.equal(page.rows.length, 0));
 
-  const resident = await post('/users', admin, { role: 'resident', login: 'alice', name: 'Alice', leaseId: alice.id });
+  const resident = await post('/users', admin, { role: 'resident', login: 'alice-' + suffix, name: 'Alice', leaseId: alice.id });
   await post('/users', admin, { role: 'manager', login: 'staff@example.test', name: 'Staff', permissions: [] }, 422);
-  const manager = await post('/users', admin, { role: 'manager', login: 'staff', name: 'Staff', permissions: ['billing'] });
+  const manager = await post('/users', admin, { role: 'manager', login: 'staff-' + suffix, name: 'Staff', permissions: ['billing'] });
   await activate(resident.code);
   await activate(manager.code);
-  const aliceToken = await login(workspace, 'alice');
-  const staff = await login(workspace, 'staff');
+  const aliceToken = await login(workspace, 'alice-' + suffix);
+  const staff = await login(workspace, 'staff-' + suffix);
   await request('/leases', { token: aliceToken, status: 403 });
   await request('/leases/' + bob.id + '/ledger?month=' + month, { token: aliceToken, status: 404 });
   await request('/leases/' + bob.id + '/invoice?month=' + month, { token: aliceToken, status: 404 });
 
+  const patch = (path, token, body, status=204) => request(path,{token,body,status,method:'PATCH'});
+  const put = (path, token, body, status=204) => request(path,{token,body,status,method:'PUT'});
+  await patch('/properties/' + property.id, outsider, {name:'Foreign',address:''},404);
+  await patch('/properties/' + property.id, admin, {name:'North Wing',address:'Street 2'});
+  assert.equal((await request('/properties', {token:admin})).rows[0].address,'Street 2');
+  await patch('/units/' + a.id, admin, {label:'A1'});
+  const details = {...makeLease(a,'Alice'), phone:'+92 300 0000000', cnic:'0000000000000'};
+  await put(prefix + '/details', staff, details,403);
+  await put(prefix + '/details', admin, {...details, cnic:'123'},422);
+  await put(prefix + '/details', admin, details);
+  const unitPath = '/units/' + a.id + '/leases';
+  assert.equal((await request(unitPath,{token:admin})).rows[0].cnic,'00000-0000000-0');
+  assert.equal((await request(unitPath,{token:staff})).rows[0].phone,null);
+  await request(unitPath,{token:outsider,status:404});
+  await put(prefix + '/note', staff, {month,body:'Keep this original note',color:'#324675'});
+  await put(prefix + '/note', staff, {month,body:'Invalid',color:'blue'},422);
+  await put(prefix + '/note', outsider, {month,body:'Other',color:'#000000'},404);
   const newRule = { propertyId: property.id, title: 'Electricity', kind: 'variable', start: '2025-02',
     interval: 3, split: 'percentage', targets: [{ unitId: a.id, weight: 6250 }, { unitId: b.id, weight: 3750 }] };
   await post('/charges', admin, { ...newRule, targets: [{ unitId: a.id, weight: 6250 }] }, 422);
@@ -128,6 +148,13 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   assert.equal(data.current.balance, -206251);
   const firstPdf = await request(invoice, { token: aliceToken });
 
+  assert.deepEqual(data.note,{body:'Keep this original note',color:'#324675'});
+  const archive = (await request('/audit',{token:admin})).rows.find(row => row.action==='invoice.issued');
+  const archivePath = '/documents/' + archive.details.documentId;
+  await request(archivePath,{token:outsider,status:404});
+  await request(archivePath,{token:staff,status:403});
+  await put(prefix+'/note',admin,{month,body:'A revised note',color:'#594182'});
+  assert.equal((await request(prefix+'/ledger?month=2025-03',{token:admin})).note,null);
   const expense = { month, items: [{ title: 'Repair', amount: 1000 }, { title: 'Supplies', amount: 500 }] };
   const retryKey = randomUUID();
   const [saved, retried] = await Promise.all([
@@ -137,6 +164,7 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await post(prefix + '/expenses', staff, { ...expense, items: expense.items.slice(1) }, 409, retryKey);
   const secondPdf = await request(invoice, { token: aliceToken });
   assert.notDeepEqual(firstPdf, secondPdf);
+  assert.deepEqual(await request(archivePath,{token:admin}),firstPdf);
   data = await request(ledger, { token: aliceToken });
   assert.equal(data.current.charges, 107751);
 

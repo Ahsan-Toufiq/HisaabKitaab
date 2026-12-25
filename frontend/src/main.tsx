@@ -23,6 +23,7 @@ const tabs = [
 function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
   const { user, token } = session;
   const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'ledger');
+  const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
   const [revision, setRevision] = useState(0);
   const [toast, notify] = useState('');
@@ -61,12 +62,17 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
       </div>
       {!resident && !platform && <nav className="divider-tabs" aria-label="Workspace navigation">
         {tabs.filter(item => user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit')).map(item =>
-          <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => changeTab(item.id)}>
+          <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => {
+            if (item.id === tab) return;
+            setDirection(tabs.indexOf(item) > tabs.findIndex(section => section.id === tab) ? 'forward' : 'back');
+            changeTab(item.id);
+          }}>
             <item.icon size={17} aria-hidden/>{item.label}
           </button>)}
       </nav>}
       <div className={'book-shell' + ((resident || platform) ? ' plain' : '')}>
-        <div className="page-turn" key={tab}>
+        <div className={'page-turn ' + direction} key={tab}>
+          <div className="turning-leaf" aria-hidden="true"><i/><b/></div>
           {tab === 'ledger' && <Ledgers {...props} setMonth={setPeriod}/>}
           {tab === 'billing' && <Billing {...props}/>}
           {tab === 'properties' && <Properties {...props}/>}

@@ -114,17 +114,15 @@ export function BackButton({ click, label }: { click: () => void; label: string 
 
 export function CodeCard({ details, close }: { details: Invitation; close: () => void }) {
   const [copied, setCopied] = useState(false);
-  const { code, login, workspace } = details;
+  const { code, login } = details;
   const invitation = [
     'Open Hisaab Kitaab at ' + window.location.origin + ' and select Activate account.',
-    workspace ? 'Workspace code: ' + workspace : '',
     'Username: ' + login,
     'One-time activation code: ' + code,
     'This code expires in 48 hours.',
   ].filter(Boolean).join('\n');
   return <div className="code-card">
     <p>Share these sign-in details privately. The one-time activation code expires in 48 hours.</p>
-    {workspace && <Label title="Workspace code"><input readOnly value={workspace} onFocus={event => event.currentTarget.select()}/></Label>}
     <Label title="Username"><input readOnly value={login} onFocus={event => event.currentTarget.select()}/></Label>
     <Label title="Activation code"><input readOnly value={code} onFocus={event => event.currentTarget.select()}/></Label>
     <div className="button-row">

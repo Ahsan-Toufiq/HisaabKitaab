@@ -25,6 +25,7 @@ export type Statement = {
   activity: { kind: 'payment' | 'adjustment'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
+  note: { body: string; color: string } | null;
   lease: Lease & { address: string; organization: string };
   current: Statement;
   history: Omit<Statement, 'items' | 'missing' | 'activity'>[];
@@ -69,8 +70,8 @@ export async function save<T>(path: string, token: string, method: string, body:
     method, body: JSON.stringify(body), headers: key ? { 'Idempotency-Key': key } : undefined,
   });
 }
-export async function download(path: string, token: string, name: string) {
-  const url = URL.createObjectURL(await (await request(path, token)).blob());
+export async function download(path: string, token: string, name: string, method = 'GET') {
+  const url = URL.createObjectURL(await (await request(path, token, { method })).blob());
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
@@ -80,7 +81,7 @@ export async function download(path: string, token: string, name: string) {
 
 export function useResource<T>(path: string | null, token: string, revision = 0) {
   const [result, setResult] = useState<{ key: string; data?: T; error?: ApiError }>();
-  const key = JSON.stringify([path, token, revision]);
+  const key = JSON.stringify([path, token]);
   useEffect(() => {
     if (!path) return;
     const control = new AbortController();
@@ -89,7 +90,7 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
       error => { if (!control.signal.aborted) setResult({ key, error }); },
     );
     return () => control.abort();
-  }, [path, token, key]);
+  }, [path, token, key, revision]);
   return { data: result?.key === key ? result.data : undefined, error: result?.key === key ? result.error : undefined,
     loading: Boolean(path && result?.key !== key) };
 }

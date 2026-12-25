@@ -50,16 +50,12 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
             setActivated(true); setMode('login'); setVisible(false);
           } else {
             onSignIn(await save<Session>('/login', '', 'POST', {
-              workspace: platform ? '' : value(form, 'workspace'), login: value(form, 'login'), password: form.get('password'),
+              portal: platform ? 'platform' : 'workspace', login: value(form, 'login'), password: form.get('password'),
             }));
           }
         }}>
           {mode === 'activate' ? <Label title="Invitation code"><input name="code" autoComplete="one-time-code" minLength={43} maxLength={43} required/></Label>
             : <>
-              {!platform && <Label title="Workspace code" hint="This identifies your landlord’s workspace. Use the same workspace code each time you sign in.">
-                <input name="workspace" defaultValue={matchingDetails?.workspace ?? ''} placeholder="e.g. orchard-properties-a1b2c3d4"
-                  autoCapitalize="none" spellCheck={false} maxLength={50} required/>
-              </Label>}
               <Label title="Username"><input name="login" defaultValue={matchingDetails?.login} autoComplete="username"
                 autoCapitalize="none" spellCheck={false} maxLength={120} required/></Label>
             </>}
@@ -81,6 +77,8 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
       </div>
       <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace</footer>
     </section>
-    <div className="opening-cover" aria-hidden="true"><img src="/brand-mark.png" alt=""/></div>
+    <div className="opening-cover" aria-hidden="true"><div className="jacket-face">
+      <img src="/brand-mark.png" alt=""/><span>Hisaab Kitaab</span><small lang="ur" dir="rtl">حساب کتاب</small>
+    </div><div className="jacket-endpaper"/></div>
   </main>;
 }

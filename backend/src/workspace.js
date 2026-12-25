@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { digest, invite, requireAccess } from './auth.js';
+import { checkOccupancy, leaseDetails, registerLeaseRecords } from './lease-records.js';
 import { isScheduled } from './billing.js';
 import { transaction } from './db.js';
 import { HttpError, required } from './errors.js';
@@ -37,7 +38,7 @@ function mutation(router, pool, method, path, access, schema, run, { replay = fa
   });
 }
 
-const leaseFields = z.object({ unitId: uuid, propertyId: uuid, resident: name, start: month, end: month.optional(), amount: cents });
+const leaseFields = leaseDetails.extend({ unitId: uuid, propertyId: uuid });
 const chargeFields = z.object({
   propertyId: uuid, title: name, kind: z.enum(['fixed', 'variable']), amount: cents.optional(),
   interval: z.number().int().min(1).max(60), start: month, end: month.optional(),
@@ -70,6 +71,7 @@ async function leasePeriod(db, org, lease, period, allowAfterEnd = false) {
 }
 
 export function registerWorkspace(router, pool) {
+  registerLeaseRecords(router, pool, mutation);
   router.get('/leases', async (req, res) => {
     requireAccess(req.user, 'read');
     const { page, q } = paging.parse(req.query);
@@ -117,15 +119,13 @@ export function registerWorkspace(router, pool) {
     const end = body.end ? billingMonth(body.end) : null;
     required(await db.query('SELECT id FROM hisaab_kitaab.units WHERE org_id=$1 AND property_id=$2 AND id=$3',
       [org, body.propertyId, body.unitId]));
-    const overlap = await db.query(`SELECT 1 FROM hisaab_kitaab.leases WHERE org_id=$1 AND property_id=$2 AND unit_id=$3
-      AND (end_month IS NULL OR end_month >= $4) AND ($5::date IS NULL OR start_month <= $5)`,
-    [org, body.propertyId, body.unitId, start, end]);
-    if (overlap.rowCount) throw new HttpError(409, 'This unit already has a lease during that period.');
-    const row = required(await db.query(`INSERT INTO hisaab_kitaab.leases(org_id,property_id,unit_id,resident,start_month,end_month)
-      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [org, body.propertyId, body.unitId, body.resident, start, end]));
+    await checkOccupancy(db, org, body.unitId, start, end);
+    const row = required(await db.query(`INSERT INTO hisaab_kitaab.leases(org_id,property_id,unit_id,resident,start_month,end_month,cnic,phone)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [org, body.propertyId, body.unitId, body.resident, start, end,
+      body.cnic || null, body.phone || null]));
     await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
       VALUES ($1,$2,$3,$4)`, [org, row.id, start, body.amount]);
-    return created('lease.created', row, body);
+    return created('lease.created', row, { unitId: body.unitId, start, end, initialRent: body.amount });
   });
 
   mutation(router, pool, 'post', '/leases/:id/rent', 'admin', z.object({ month, amount: cents }), async (db, org, body, id) => {
@@ -231,6 +231,17 @@ export function registerWorkspace(router, pool) {
       const ids = rows.rows.map(row => row.id);
       return { event: 'expenses.added', details: { lease, ...body, ids }, response: { ids } };
     }, { replay: true });
+
+  mutation(router, pool, 'put', '/leases/:id/note', 'billing',
+    z.object({ month, body: note, color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Choose a valid text colour.') }),
+    async (db, org, body, id) => {
+      const period = billingMonth(body.month);
+      await leasePeriod(db, org, id, period, true);
+      await db.query(`INSERT INTO hisaab_kitaab.invoice_notes(org_id,lease_id,month,body,color)
+        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (org_id,lease_id,month)
+        DO UPDATE SET body=excluded.body,color=excluded.color`, [org,id,period,body.body,body.color]);
+      return { event: 'invoice.note_updated', details: { lease: id, month: body.month } };
+    });
 
   const movementFields = {
     payment: z.object({ month, amount: cents.min(1), receivedOn: date, note: note.default('') }),

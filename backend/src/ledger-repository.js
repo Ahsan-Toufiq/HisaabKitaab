@@ -35,8 +35,11 @@ export async function loadLedger(db, user, id, month) {
     FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<=$3 ORDER BY month,created_at,id`,
   [user.org_id, id, period]);
 
+  const note = await db.query(`SELECT body,color FROM hisaab_kitaab.invoice_notes
+    WHERE org_id=$1 AND lease_id=$2 AND month=$3 AND body<>''`, [user.org_id,id,period]);
+
   return {
-    lease,
+    note: note.rows[0] ?? null, lease,
     ...calculateLedger({ lease, terms: terms.rows, rules: rules.rows, entries: entries.rows,
       expenses: expenses.rows, movements: movements.rows }, month),
   };

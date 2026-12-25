@@ -7,15 +7,14 @@ const money = amount => 'PKR ' + new Intl.NumberFormat('en-PK', { minimumFractio
 const ink = '#202c42';
 const muted = '#536078';
 
-export function streamInvoice(res, { lease, current }) {
+export function renderInvoice({ lease, current, note }) {
   const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: 'Hisaab Kitaab rent statement ' + current.month } });
-  doc.on('error', error => res.destroy(error));
-  res.on('close', () => { if (!res.writableFinished) doc.destroy(); });
-  res.set({
-    'Content-Type': 'application/pdf',
-    'Content-Disposition': 'attachment; filename="hisaab-kitaab-' + current.month + '.pdf"',
+  const chunks = [];
+  const finished = new Promise((resolve, reject) => {
+    doc.on('data', chunk => chunks.push(chunk));
+    doc.once('error', reject);
+    doc.once('end', () => resolve(Buffer.concat(chunks)));
   });
-  doc.pipe(res);
   doc.font(font);
   doc.image(brand, 50, 45, { fit: [49, 49] });
   doc.fillColor(ink).fontSize(16).text('Hisaab Kitaab', 112, 50);
@@ -41,13 +40,15 @@ export function streamInvoice(res, { lease, current }) {
     doc.x = 50;
   }
 
-  row('Opening balance', current.opening);
+  row(current.opening < 0 ? 'Prior amount due' : 'Opening credit / balance', Math.abs(current.opening));
   for (const item of current.items) row(item.title, -item.amount);
   for (const movement of current.activity) {
     const heading = movement.kind === 'payment' ? 'Payment received' : 'Balance adjustment';
     row([heading, movement.received_on, movement.note].filter(Boolean).join(' · '), movement.amount);
   }
   row(current.balance < 0 ? 'Amount due' : current.balance > 0 ? 'Credit balance' : 'Closing balance', Math.abs(current.balance));
+  if (note) doc.moveDown().fontSize(11).fillColor(note.color).text(note.body, { width: 480 });
   doc.moveDown().fontSize(9).fillColor(muted).text('Generated ' + new Date().toISOString().slice(0, 10));
   doc.end();
+  return finished;
 }

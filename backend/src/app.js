@@ -3,9 +3,9 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { createPool, transaction } from './db.js';
-import { registerAuth, requireAccess } from './auth.js';
-import { HttpError } from './errors.js';
-import { streamInvoice } from './invoice.js';
+import { limit, registerAuth, requireAccess } from './auth.js';
+import { HttpError, required } from './errors.js';
+import { renderInvoice } from './invoice.js';
 import { loadLedger } from './ledger-repository.js';
 import { registerPlatform } from './platform.js';
 import { registerWorkspace } from './workspace.js';
@@ -52,19 +52,36 @@ export function createHkApi({
       if (period > present) throw new HttpError(404, 'That monthly statement is not available yet.');
     }
     const id = uuid.parse(req.params.id);
+    if (pdf) await limit(pool, 'issue-pdf:' + req.user.id, 120);
     return transaction(pool, async db => {
       const result = await loadLedger(db, req.user, id, period);
-      // Exclude older invoice line items from the wire while retaining monthly totals.
+      if (pdf) {
+        if (result.current.status === 'draft') throw new HttpError(409, 'Complete outstanding variable charges before exporting.');
+        const bytes = await renderInvoice(result);
+        const issued = required(await db.query(`INSERT INTO hisaab_kitaab.issued_invoices(org_id,lease_id,month,pdf)
+          VALUES ($1,$2,$3,$4) RETURNING id`, [req.user.org_id,id,period + '-01',bytes]));
+        await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
+          VALUES ($1,$2,'invoice.issued',$3)`, [req.user.org_id,req.user.id,
+          { documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label }]);
+        return { pdf: bytes, month: period };
+      }
       return { ...result, history: result.history.map(({ items, activity, missing, ...row }) => row) };
-    }, 'read');
+    }, pdf ? 'snapshot' : 'read');
+  }
+
+  function sendPdf(res, document) {
+    res.attachment('hisaab-kitaab-' + document.month + '.pdf').send(document.pdf);
   }
   router.get('/leases/:id/ledger', async (req, res) => res.json(await bill(req)));
-  router.get('/leases/:id/invoice', async (req, res) => {
-    const result = await bill(req, true);
-    if (result.current.status === 'draft') {
-      throw new HttpError(409, 'Complete the outstanding variable charges in this or an earlier period before exporting.');
-    }
-    streamInvoice(res, result);
+  const issue = async (req, res) => sendPdf(res, await bill(req, true));
+  router.head('/leases/:id/invoice', (_req, res) => res.sendStatus(405));
+  router.post('/leases/:id/invoice', issue);
+  router.get('/leases/:id/invoice', issue); // Previously deployed clients use GET.
+  router.get('/documents/:id', async (req, res) => {
+    requireAccess(req.user, 'admin');
+    const doc = required(await pool.query(`SELECT pdf,to_char(month,'YYYY-MM') AS month
+      FROM hisaab_kitaab.issued_invoices WHERE org_id=$1 AND id=$2`, [req.user.org_id,uuid.parse(req.params.id)]));
+    sendPdf(res, doc);
   });
 
   router.use((_req, _res, next) => next(new HttpError(404, 'Endpoint not found.')));
@@ -74,6 +91,9 @@ export function createHkApi({
     if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
     if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large.' });
     if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON request.' });
+    if (error.code === '23505' && ['hk_users_login_unique', 'users_org_id_login_key'].includes(error.constraint)) {
+      return res.status(409).json({ error: 'That username is already in use. Choose another username.' });
+    }
     if (error.code === '23505') return res.status(409).json({ error: 'A record with those details already exists.' });
     if (['23503', '23514'].includes(error.code)) return res.status(422).json({ error: 'The record conflicts with existing ledger data.' });
     if (['55P03', '57014', '40001'].includes(error.code)) return res.status(503).json({ error: 'Ledger is busy. Please retry.' });

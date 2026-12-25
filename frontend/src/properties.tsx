@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, ChevronRight, DoorOpen, Plus } from 'lucide-react';
-import { save, useResource, type Page, type Property, type Session, type Unit } from './api';
+import { money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, SearchField, useList, value } from './ui';
 
 export type ScreenProps = {
@@ -13,7 +13,7 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
   const properties = useResource<Page<Property>>('/properties?' + list.params, token, revision);
   const [chosen, choose] = useState<string>();
   const selected = properties.data?.rows.find(row => row.id === chosen) ?? properties.data?.rows[0];
-  const [newProperty, setNewProperty] = useState(false);
+  const [newProperty, setNewProperty] = useState<Property | 'new'>();
   const admin = session.user.role === 'admin';
   return <div className="ledger-layout configuration">
     <aside className="ledger-index">
@@ -28,63 +28,113 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
         </button>)}
       </div>
       <PagedFooter list={list} data={properties.data}/>
-      {admin && <button className="button primary" onClick={() => setNewProperty(true)}><Plus size={16}/> Add property</button>}
+      {admin && <button className="button primary" onClick={() => setNewProperty('new')}><Plus size={16}/> Add property</button>}
     </aside>
     <section className="statement-page">
-      {selected ? <PropertyDetail key={selected.id} property={selected} {...{ session, month, revision, refresh, notify }}/>
+      {selected ? <PropertyDetail key={selected.id} property={selected} editProperty={() => setNewProperty(selected)} {...{ session, month, revision, refresh, notify }}/>
         : !properties.loading && <Empty title="No property selected">Create or select a property to manage its units.</Empty>}
     </section>
-    {newProperty && <Dialog title="Add property" close={() => setNewProperty(false)}>
+    {newProperty && <Dialog title={newProperty === 'new' ? 'Add property' : 'Edit property'} close={() => setNewProperty(undefined)}>
       <EditForm submit={async form => {
-        const result = await save<{ id: string }>('/properties', token, 'POST', { name: value(form, 'name'), address: value(form, 'address') });
-        list.setSearch(''); list.change(1); choose(result.id); setNewProperty(false); refresh(); notify('Property added.');
+        const body = { name: value(form, 'name'), address: value(form, 'address') };
+        if (newProperty === 'new') {
+          const result = await save<{ id: string }>('/properties', token, 'POST', body);
+          list.setSearch(''); list.change(1); choose(result.id);
+        } else await save('/properties/' + newProperty.id, token, 'PATCH', body);
+        setNewProperty(undefined); refresh(); notify('Property saved.');
       }}>
-        <Label title="Property name"><input name="name" maxLength={120} required/></Label>
-        <Label title="Address"><textarea name="address" maxLength={500}/></Label>
+        <Label title="Property name"><input name="name" defaultValue={newProperty === 'new' ? '' : newProperty.name} maxLength={120} required/></Label>
+        <Label title="Address"><textarea name="address" defaultValue={newProperty === 'new' ? '' : newProperty.address} maxLength={500}/></Label>
       </EditForm>
     </Dialog>}
   </div>;
 }
 
-function PropertyDetail({ property, session, month, revision, refresh, notify }: ScreenProps & { property: Property }) {
+type Occupancy = { id: string; resident: string; start_month: string; end_month: string | null; phone: string | null;
+  cnic: string | null; terms: { month: string; amount: number }[] };
+
+function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { property: Property; editProperty: () => void }) {
+  const { session, revision, refresh, notify } = props;
   const list = useList();
   const token = session.token;
   const units = useResource<Page<Unit>>('/properties/' + property.id + '/units?' + list.params, token, revision);
-  const [edit, setEdit] = useState<'unit' | Unit>();
+  const [chosen, choose] = useState<string>();
+  const selected = units.data?.rows.find(unit => unit.id === chosen) ?? units.data?.rows[0];
+  const [edit, setEdit] = useState<'new' | Unit>();
   const admin = session.user.role === 'admin';
   return <>
-    <header className="statement-heading"><div><div className="eyebrow">Property register</div><h2>{property.name}</h2><p>{property.address}</p></div>
-      {admin && <button className="button primary" onClick={() => setEdit('unit')}><Plus size={16}/> Add unit</button>}
-    </header>
-    <SearchField value={list.search} change={list.setSearch} placeholder="Find a unit"/>
-    <Feedback {...units} retry={refresh}/>
-    {units.data?.rows.length === 0 && <Empty title="No units found">Units hold leases and shared billing assignments.</Empty>}
-    <div className="line-section">
-      {units.data?.rows.map(unit => <div className="statement-row" key={unit.id}><span className="row-icon"><DoorOpen size={17}/> Unit {unit.label}</span>
-        {admin && <button className="button small" onClick={() => setEdit(unit)}><Plus size={15}/> Add lease</button>}
-      </div>)}
+    <header className="statement-heading"><div><div className="eyebrow">Property register</div><h2>{property.name}</h2><p>{property.address}</p></div></header>
+    {admin && <div className="button-row"><button className="button" onClick={editProperty}>Edit property</button>
+      <button className="button primary" onClick={() => setEdit('new')}><Plus size={16}/> Add unit</button></div>}
+    <div className="line-section"><h3>Units</h3>
+      <SearchField value={list.search} change={list.setSearch} placeholder="Find a unit"/>
+      <Feedback {...units} retry={refresh}/>
+      {units.data?.rows.length === 0 && <Empty title="No units found"/>}
+      <div className="unit-tabs">{units.data?.rows.map(unit => <button className="button small" aria-pressed={unit.id === selected?.id}
+        onClick={() => choose(unit.id)} key={unit.id}><DoorOpen size={15}/>{unit.label}</button>)}</div>
+      <PagedFooter list={list} data={units.data}/>
     </div>
-    <PagedFooter list={list} data={units.data}/>
-    {edit && <Dialog title={edit === 'unit' ? 'Add unit' : 'Add lease · ' + edit.label} close={() => setEdit(undefined)}>
+    {selected && <UnitDetails key={selected.id} {...props} unit={selected} property={property} editUnit={() => setEdit(selected)}/>}
+    {edit && <Dialog title={edit === 'new' ? 'Add unit' : 'Edit unit'} close={() => setEdit(undefined)}>
       <EditForm submit={async form => {
-        if (edit === 'unit') await save('/properties/' + property.id + '/units', token, 'POST', { label: value(form, 'label') });
-        else await save('/leases', token, 'POST', {
-          propertyId: property.id, unitId: edit.id, resident: value(form, 'resident'), start: value(form, 'start'),
-          end: value(form, 'end') || undefined, amount: amount(form),
-        });
-        notify(edit === 'unit' ? 'Unit added.' : 'Lease opened. Find it in Tenant ledgers.'); setEdit(undefined); refresh();
+        const body = { label: value(form, 'label') };
+        if (edit === 'new') {
+          const unit = await save<Unit>('/properties/' + property.id + '/units', token, 'POST', body);
+          choose(unit.id); list.setSearch(''); list.change(1);
+        } else await save('/units/' + edit.id, token, 'PATCH', body);
+        setEdit(undefined); refresh(); notify('Unit saved.');
       }}>
-        {edit === 'unit' ? <Label title="Unit label"><input name="label" placeholder="e.g. 2B" maxLength={120} required/></Label> : <>
-          <Label title="Tenant name"><input name="resident" maxLength={120} required/></Label>
-          <div className="field-pair">
-            <Label title="First billed month"><input type="month" name="start" defaultValue={month} required/></Label>
-            <Label title="Last billed month (optional)"><input type="month" name="end"/></Label>
-          </div>
-          <MoneyField title="Monthly base rent (PKR)"/>
-        </>}
+        <Label title="Unit label"><input name="label" defaultValue={edit === 'new' ? '' : edit.label} maxLength={120} required/></Label>
       </EditForm>
     </Dialog>}
   </>;
+}
+
+function UnitDetails({ unit, property, editUnit, month, session, revision, refresh, notify }:
+  ScreenProps & { unit: Unit; property: Property; editUnit: () => void }) {
+  const list = useList();
+  const leases = useResource<Page<Occupancy>>('/units/' + unit.id + '/leases?' + list.params, session.token, revision);
+  const [edit, setEdit] = useState<Occupancy | 'new'>();
+  const existing = edit && edit !== 'new' ? edit : undefined;
+  const admin = session.user.role === 'admin';
+  return <section className="line-section">
+    <h3>Unit {unit.label}</h3>
+    {admin && <div className="button-row"><button className="button small" onClick={editUnit}>Edit unit</button>
+      <button className="button small" onClick={() => setEdit('new')}><Plus size={15}/> {leases.data?.rows.length ? 'Add another lease' : 'Add lease'}</button></div>}
+    <Feedback {...leases} retry={refresh}/>
+    {leases.data?.rows.length === 0 && <p className="quiet">No lease recorded for this unit.</p>}
+    {leases.data?.rows.map(lease => <article className="occupancy" key={lease.id}>
+      <div className="statement-row"><strong>{lease.resident}</strong>
+        {admin && <button className="button small" onClick={() => setEdit(lease)}>Edit lease</button>}</div>
+      <dl><dt>Billed from</dt><dd>{monthLabel(lease.start_month)}</dd>
+        <dt>Through</dt><dd>{lease.end_month ? monthLabel(lease.end_month) : 'Ongoing'}</dd>
+        {lease.terms.map(term => <div className="rent-term" key={term.month}><dt>Rent from {monthLabel(term.month)}</dt><dd>PKR {money(term.amount)}</dd></div>)}
+        {admin && <><dt>CNIC</dt><dd>{lease.cnic || '—'}</dd><dt>Phone</dt><dd>{lease.phone || '—'}</dd></>}
+      </dl>
+    </article>)}
+    <PagedFooter list={list} data={leases.data}/>
+    {edit && <Dialog title={(existing ? 'Edit lease' : 'Add lease') + ' · ' + unit.label} close={() => setEdit(undefined)}>
+      <EditForm submit={async form => {
+        const body = { resident: value(form, 'resident'), start: value(form, 'start'), end: value(form, 'end') || undefined,
+          cnic: value(form, 'cnic'), phone: value(form, 'phone'), amount: amount(form) };
+        if (existing) await save('/leases/' + existing.id + '/details', session.token, 'PUT', body);
+        else await save('/leases', session.token, 'POST', { ...body, propertyId: property.id, unitId: unit.id });
+        setEdit(undefined); refresh(); notify('Lease saved.');
+      }}>
+        <Label title="Tenant name"><input name="resident" defaultValue={existing?.resident} maxLength={120} required/></Label>
+        <div className="field-pair"><Label title="CNIC (optional)" hint="13 digits, with or without dashes.">
+          <input name="cnic" defaultValue={existing?.cnic ?? ''} placeholder="12345-1234567-1" maxLength={15}/></Label>
+          <Label title="Phone (optional)"><input type="tel" name="phone" defaultValue={existing?.phone ?? ''} maxLength={24}/></Label></div>
+        <div className="field-pair">
+          <Label title="First billed month" hint="Rent accrues from this month, including past months.">
+            <input type="month" name="start" defaultValue={existing?.start_month.slice(0,7) ?? month} required/></Label>
+          <Label title="Last billed month (optional)"><input type="month" name="end" defaultValue={existing?.end_month?.slice(0,7)}/></Label>
+        </div>
+        <MoneyField title="Initial monthly rent (PKR)" initial={existing ? (existing.terms[0].amount / 100).toFixed(2) : undefined}/>
+        {existing && <p className="quiet">Changing the initial rent recalculates bills from the first month. For a later increase, use Schedule rent in the tenant ledger.</p>}
+      </EditForm>
+    </Dialog>}
+  </section>;
 }
 
 export function PropertyPicker({ token, current, change }: { token: string; current: string; change: (id: string) => void }) {

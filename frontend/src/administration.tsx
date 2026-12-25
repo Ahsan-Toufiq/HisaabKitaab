@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
-import { save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
+import { download, save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
 import type { ScreenProps } from './properties';
 import { CodeCard, Dialog, EditForm, Empty, Feedback, Label, PagedFooter, SearchField, useList, value } from './ui';
 
@@ -39,7 +39,7 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
     {resource.data?.rows.length === 0 && <Empty title={platform ? 'No organizations found' : 'No matching accounts'}/>}
     <div className="data-list">
       {resource.data?.rows.map(row => <div className="data-row" key={row.id}>
-        <div><strong>{row.name}</strong><small>{'slug' in row ? 'Workspace code ' + row.slug : row.login + ' · ' + row.role}</small></div>
+        <div><strong>{row.name}</strong><small>{'slug' in row ? 'Landlord workspace' : row.login + ' · ' + row.role}</small></div>
         <span className={'status ' + (row.active ? 'settled' : 'draft')}>{row.active ? 'Enabled' : 'Disabled'}</span>
         {('slug' in row || row.role !== 'admin') && <button className="button small" onClick={() => setDialog(row)}>Manage</button>}
       </div>)}
@@ -73,7 +73,7 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
           </select></Label>
         </>}
         <Label title={platform ? 'Landlord username' : 'Username'}
-          hint="Start with a letter or number. Use at least 2 characters, with letters, numbers, periods, underscores, or hyphens.">
+          hint="Choose a unique username. Start with a letter or number. Use at least 2 characters, with letters, numbers, periods, underscores, or hyphens.">
           <input name="login" minLength={2} maxLength={120} autoCapitalize="none" spellCheck={false} required/>
         </Label>
         {!platform && (mode === 'resident' ? <LeasePicker token={token}/> : <PermissionFields/>)}
@@ -109,6 +109,9 @@ function LeasePicker({ token }: { token: string }) {
 }
 
 const eventLabels: Record<string, string> = {
+  'property.updated': 'Property edited', 'unit.updated': 'Unit edited', 'lease.updated': 'Lease details edited',
+  'invoice.issued': 'Statement PDF issued', 'invoice.note_updated': 'Statement note changed',
+  'samples.added': 'Sample properties and ledgers added',
   'organization.created': 'Workspace opened', 'organization.status': 'Workspace access changed',
   'property.created': 'Property added', 'unit.created': 'Unit added', 'lease.created': 'Lease opened',
   'rent.scheduled': 'Rent change scheduled', 'lease.ended': 'Lease end date set',
@@ -117,6 +120,13 @@ const eventLabels: Record<string, string> = {
   'ledger.payment': 'Payment recorded', 'ledger.adjustment': 'Balance adjusted',
   'user.invited': 'Account invited', 'user.updated': 'Account access changed', 'user.reinvited': 'New activation code issued',
 };
+
+function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
+  const { documentId, month, resident, unit } = event.details;
+  return <EditForm label="Download issued PDF" submit={async () => {
+    await download('/documents/' + documentId, token, 'hisaab-kitaab-' + month + '-' + documentId + '.pdf');
+  }}><p>{String(resident)} · Unit {String(unit)} · {String(month)}</p></EditForm>;
+}
 
 export function AuditLog({ session, revision, refresh }: ScreenProps) {
   const list = useList();
@@ -130,7 +140,8 @@ export function AuditLog({ session, revision, refresh }: ScreenProps) {
       {result.data?.rows.map(event => <details key={event.id} className="audit-event"><summary>
         <ShieldCheck size={17}/><div><strong>{eventLabels[event.action] ?? event.action}</strong>
         <small>{event.actor} · {new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.created_at))}</small></div>
-      </summary><pre>{JSON.stringify(event.details, null, 2)}</pre></details>)}
+      </summary>{event.action === 'invoice.issued' ? <ArchivedInvoice event={event} token={session.token}/>
+        : <pre>{JSON.stringify(event.details, null, 2)}</pre>}</details>)}
     </div>
     <PagedFooter data={result.data} list={list}/>
   </section>;
