@@ -1,12 +1,13 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.1. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
+Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.2. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
 Verified /admin activation, sign-in and sign-out, plus account-type enforcement on both live pages.
-Next: deploy API 0.2.2 and verify a newly issued PDF from production.
+Redesigned A4 bills verified in production for provisional and updated statements. Local visual checks covered multi-page tables.
+Next: configure a custom domain when an owned hostname is selected.
 
 ## Current release
-- [~] Redesigned rent statement PDFs
+- [x] Redesigned rent statement PDFs
 - [x] Dedicated superadmin sign-in at /admin
 - [x] Provisional PDFs and fresh exports when entries change
 - [x] Username migration and property, unit and lease editing
