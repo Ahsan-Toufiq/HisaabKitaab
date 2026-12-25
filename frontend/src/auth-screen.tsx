@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookKey, Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import { save, type Session } from './api';
+import { save, type Session, type SignInDetails } from './api';
 import { Brand, EditForm, Label, value } from './ui';
 
 export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session) => void; message?: string }) {
@@ -8,6 +8,7 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
   const [platform, setPlatform] = useState(false);
   const [visible, setVisible] = useState(false);
   const [activated, setActivated] = useState(false);
+  const [details, setDetails] = useState<SignInDetails>();
   return <main className="entrance">
     <section className="entrance-art" aria-label="Hisaab Kitaab">
       <div className="cover-frame">
@@ -33,7 +34,11 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
         {activated && mode === 'login' && <div className="notice success" role="status">Account activated. You can sign in now.</div>}
         <EditForm label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
           if (mode === 'activate') {
-            await save('/activate', '', 'POST', { code: value(form, 'code'), password: form.get('password') });
+            const signIn = await save<SignInDetails | undefined>('/activate', '', 'POST', {
+              code: value(form, 'code'), password: form.get('password'), returnSignInDetails: true,
+            });
+            setDetails(signIn);
+            if (signIn) setPlatform(signIn.workspace === null);
             setActivated(true); setMode('login'); setVisible(false);
           } else {
             onSignIn(await save<Session>('/login', '', 'POST', {
@@ -43,8 +48,12 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
         }}>
           {mode === 'activate' ? <Label title="Invitation code"><input name="code" autoComplete="one-time-code" minLength={43} maxLength={43} required/></Label>
             : <>
-              {!platform && <Label title="Workspace"><input name="workspace" placeholder="e.g. orchard-properties" autoComplete="organization" maxLength={50} required/></Label>}
-              <Label title="Username or email"><input name="login" autoComplete="username" maxLength={120} required/></Label>
+              {!platform && <Label title="Workspace code" hint="Use the code in your sign-in invitation. It identifies the landlord’s workspace.">
+                <input name="workspace" defaultValue={details?.workspace ?? ''} placeholder="e.g. orchard-properties-a1b2c3d4"
+                  autoCapitalize="none" spellCheck={false} maxLength={50} required/>
+              </Label>}
+              <Label title="Username"><input name="login" defaultValue={details?.login} autoComplete="username"
+                autoCapitalize="none" spellCheck={false} maxLength={120} required/></Label>
             </>}
           <div className="password-wrap">
             <Label title="Password" hint={mode === 'activate' ? 'Use at least 12 characters.' : undefined}>

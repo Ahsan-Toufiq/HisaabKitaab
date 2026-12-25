@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
-import { save, useResource, type Ability, type Audit, type Lease, type Organization, type Page, type Staff } from './api';
+import { save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
 import type { ScreenProps } from './properties';
 import { CodeCard, Dialog, EditForm, Empty, Feedback, Label, PagedFooter, SearchField, useList, value } from './ui';
 
@@ -22,10 +22,10 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
   const token = session.token;
   const resource = useResource<Page<Organization | Staff>>((platform ? '/organizations?' : '/users?') + list.params, token, revision);
   const [dialog, setDialog] = useState<'new' | 'code' | Organization | Staff>();
-  const [code, setCode] = useState('');
+  const [details, setDetails] = useState<Invitation>();
   const [mode, setMode] = useState<'manager' | 'resident'>('manager');
-  const close = () => { setDialog(undefined); setCode(''); };
-  function invitation(result: { code: string }) { setCode(result.code); setDialog('code'); refresh(); }
+  const close = () => { setDialog(undefined); setDetails(undefined); };
+  function invitation(result: Invitation) { setDetails(result); setDialog('code'); refresh(); }
 
   return <section className="wide-page">
     <div className="section-heading">
@@ -39,28 +39,43 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
     {resource.data?.rows.length === 0 && <Empty title={platform ? 'No organizations found' : 'No matching accounts'}/>}
     <div className="data-list">
       {resource.data?.rows.map(row => <div className="data-row" key={row.id}>
-        <div><strong>{row.name}</strong><small>{'slug' in row ? row.slug : row.login + ' · ' + row.role}</small></div>
+        <div><strong>{row.name}</strong><small>{'slug' in row ? 'Workspace code ' + row.slug : row.login + ' · ' + row.role}</small></div>
         <span className={'status ' + (row.active ? 'settled' : 'draft')}>{row.active ? 'Enabled' : 'Disabled'}</span>
         {('slug' in row || row.role !== 'admin') && <button className="button small" onClick={() => setDialog(row)}>Manage</button>}
       </div>)}
     </div>
     <PagedFooter data={resource.data} list={list}/>
-    {dialog === 'code' && <Dialog title="Activation code" close={close}><CodeCard code={code} close={close}/></Dialog>}
+    {dialog === 'code' && details && <Dialog title="Sign-in invitation" close={close}><CodeCard details={details} close={close}/></Dialog>}
     {dialog === 'new' && <Dialog title={platform ? 'New organization' : 'Invite user'} close={close}>
       <EditForm label={platform ? 'Create organization' : 'Create invitation'} submit={async form => {
-        const base = { name: value(form, 'name'), login: value(form, 'login') };
-        if (platform) invitation(await save('/organizations', token, 'POST', { ...base, slug: value(form, 'slug'), adminName: value(form, 'admin') }));
-        else invitation(await save('/users', token, 'POST', { ...base, role: mode,
-          permissions: form.getAll('permission'), leaseId: value(form, 'lease') }));
+        const login = value(form, 'login').toLowerCase();
+        const name = value(form, 'name');
+        if (platform) {
+          invitation(await save<Invitation>('/organizations', token, 'POST', {
+            name: name || undefined, login, adminName: value(form, 'admin'),
+          }));
+        } else {
+          const result = await save<{ code: string }>('/users', token, 'POST', {
+            name, login, role: mode, permissions: form.getAll('permission'), leaseId: value(form, 'lease'),
+          });
+          invitation({ ...result, login, workspace: session.user.workspace });
+        }
       }}>
-        <Label title={platform ? 'Organization name' : 'Full name'}><input name="name" maxLength={120} required/></Label>
         {platform ? <>
-          <Label title="Workspace identifier" hint="Share this identifier with users for sign-in."><input name="slug" maxLength={50} pattern="[a-z0-9][a-z0-9\-]{1,48}[a-z0-9]" required/></Label>
           <Label title="Landlord name"><input name="admin" maxLength={120} required/></Label>
-        </> : <Label title="Role"><select value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
-          <option value="manager">Property manager</option><option value="resident">Resident</option>
-        </select></Label>}
-        <Label title={platform ? 'Landlord username or email' : 'Username or email'}><input name="login" maxLength={120} required/></Label>
+          <Label title="Organization name (optional)" hint="If left blank, the workspace uses the landlord’s name.">
+            <input name="name" maxLength={120}/>
+          </Label>
+        </> : <>
+          <Label title="Full name"><input name="name" maxLength={120} required/></Label>
+          <Label title="Role"><select value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
+            <option value="manager">Property manager</option><option value="resident">Resident</option>
+          </select></Label>
+        </>}
+        <Label title={platform ? 'Landlord username' : 'Username'}
+          hint="Start with a letter or number. Use at least 2 characters, with letters, numbers, periods, underscores, or hyphens.">
+          <input name="login" minLength={2} maxLength={120} autoCapitalize="none" spellCheck={false} required/>
+        </Label>
         {!platform && (mode === 'resident' ? <LeasePicker token={token}/> : <PermissionFields/>)}
       </EditForm>
     </Dialog>}
@@ -75,7 +90,8 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
         {'role' in dialog && dialog.role === 'manager' && <PermissionFields defaults={dialog.permissions}/>}
       </EditForm>
       {dialog.active && !('slug' in dialog) && <div className="reset-code"><EditForm label="Issue fresh code" submit={async () => {
-        invitation(await save('/users/' + dialog.id + '/invite', token, 'POST', {}));
+        const result = await save<{ code: string }>('/users/' + dialog.id + '/invite', token, 'POST', {});
+        invitation({ ...result, login: dialog.login, workspace: session.user.workspace });
       }}><p className="quiet"><KeyRound size={15}/> A fresh code replaces any outstanding invitation.</p></EditForm></div>}
     </Dialog>}
   </section>;

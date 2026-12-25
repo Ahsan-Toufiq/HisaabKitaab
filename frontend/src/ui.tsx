@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
-import { ApiError, type Page } from './api';
+import { ApiError, type Invitation, type Page } from './api';
 
 export function Brand() {
   return <span className="brand"><img src="/brand-mark.png" alt="" /><span>Hisaab Kitaab</span></span>;
@@ -112,14 +112,26 @@ export function BackButton({ click, label }: { click: () => void; label: string 
   return <button className="text-button back" onClick={click}><ArrowLeft size={15}/>{label}</button>;
 }
 
-export function CodeCard({ code, close }: { code: string; close: () => void }) {
+export function CodeCard({ details, close }: { details: Invitation; close: () => void }) {
   const [copied, setCopied] = useState(false);
+  const { code, login, workspace } = details;
+  const invitation = [
+    'Open Hisaab Kitaab at ' + window.location.origin + ' and select Activate account.',
+    workspace ? 'Workspace code: ' + workspace : '',
+    'Username: ' + login,
+    'One-time activation code: ' + code,
+    'This code expires in 48 hours.',
+  ].filter(Boolean).join('\n');
   return <div className="code-card">
-    <p>Share this one-time activation code privately with the account holder. It expires in 48 hours.</p>
-    <input aria-label="Activation code" readOnly value={code} onFocus={event => event.currentTarget.select()}/>
+    <p>Share these sign-in details privately. The one-time activation code expires in 48 hours.</p>
+    {workspace && <Label title="Workspace code"><input readOnly value={workspace} onFocus={event => event.currentTarget.select()}/></Label>}
+    <Label title="Username"><input readOnly value={login} onFocus={event => event.currentTarget.select()}/></Label>
+    <Label title="Activation code"><input readOnly value={code} onFocus={event => event.currentTarget.select()}/></Label>
     <div className="button-row">
-      <button className="button" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setCopied(false); } }}>
-        {copied ? <><Check size={15}/> Copied</> : 'Copy code'}</button>
+      <button className="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(invitation); setCopied(true); } catch { setCopied(false); }
+      }}>
+        {copied ? <><Check size={15}/> Copied</> : 'Copy invitation'}</button>
       <button className="button primary" onClick={close}>Done</button>
     </div>
   </div>;

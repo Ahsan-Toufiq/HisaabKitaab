@@ -1,28 +1,49 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { invite, requireAccess } from './auth.js';
 import { transaction } from './db.js';
-import { required } from './errors.js';
-import { login, name, paging, slug, uuid } from './validation.js';
+import { HttpError, required } from './errors.js';
+import { name, paging, slug, username, uuid } from './validation.js';
+
+const organizationFields = z.object({
+  name: z.string().trim().max(120).optional(),
+  slug: slug.optional(),
+  adminName: name,
+  login: username,
+});
+
+async function createOrganization(db, displayName, slug) {
+  const prefix = displayName.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 41).replace(/-+$/, '') || 'workspace';
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const workspace = slug ?? prefix + '-' + randomBytes(4).toString('hex');
+    const result = await db.query(`INSERT INTO hisaab_kitaab.organizations(name,slug)
+      VALUES ($1,$2) ON CONFLICT (slug) DO NOTHING RETURNING id,slug`, [displayName, workspace]);
+    if (result.rowCount) return result.rows[0];
+    if (slug) throw new HttpError(409, 'That workspace code is already in use.');
+  }
+  throw new HttpError(503, 'Unable to assign a workspace code. Try again.');
+}
 
 export function registerPlatform(router, pool) {
   router.get('/organizations', async (req, res) => {
     requireAccess(req.user, 'platform');
     const { q, page } = paging.parse(req.query);
     const result = await pool.query(`SELECT id,name,slug,active FROM hisaab_kitaab.organizations
-      WHERE strpos(lower(name),lower($1))>0 OR $1='' ORDER BY name,id LIMIT 26 OFFSET $2`, [q, (page - 1) * 25]);
+      WHERE $1='' OR strpos(lower(name),lower($1))>0 OR strpos(slug,lower($1))>0 ORDER BY name,id LIMIT 26 OFFSET $2`, [q, (page - 1) * 25]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
   router.post('/organizations', async (req, res) => {
     requireAccess(req.user, 'platform');
-    const body = z.object({ name, slug, adminName: name, login }).parse(req.body);
+    const body = organizationFields.parse(req.body);
     const result = await transaction(pool, async db => {
-      const org = required(await db.query(`INSERT INTO hisaab_kitaab.organizations(name,slug)
-        VALUES ($1,$2) RETURNING id`, [body.name, body.slug]));
+      const org = await createOrganization(db, body.name || body.adminName, body.slug);
       const admin = required(await db.query(`INSERT INTO hisaab_kitaab.users(org_id,name,login,role)
         VALUES ($1,$2,$3,'admin') RETURNING id`, [org.id, body.adminName, body.login]));
       await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
         VALUES ($1,$2,'organization.created',$3)`, [org.id, req.user.id, { adminId: admin.id }]);
-      return { id: org.id, code: await invite(db, admin.id) };
+      return { id: org.id, workspace: org.slug, login: body.login, code: await invite(db, admin.id) };
     });
     res.status(201).json(result);
   });

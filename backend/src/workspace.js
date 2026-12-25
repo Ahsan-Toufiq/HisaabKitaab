@@ -3,7 +3,7 @@ import { digest, invite, requireAccess } from './auth.js';
 import { isScheduled } from './billing.js';
 import { transaction } from './db.js';
 import { HttpError, required } from './errors.js';
-import { billingMonth, cents, date, login, month, name, note, paging, permissions, uuid } from './validation.js';
+import { billingMonth, cents, date, month, name, note, paging, permissions, username, uuid } from './validation.js';
 
 function mutation(router, pool, method, path, access, schema, run, { replay = false } = {}) {
   router[method](path, async (req, res) => {
@@ -258,8 +258,8 @@ export function registerWorkspace(router, pool) {
   });
 
   mutation(router, pool, 'post', '/users', 'admin', z.discriminatedUnion('role', [
-    z.object({ role: z.literal('manager'), login, name, permissions }),
-    z.object({ role: z.literal('resident'), login, name, leaseId: uuid }),
+    z.object({ role: z.literal('manager'), login: username, name, permissions }),
+    z.object({ role: z.literal('resident'), login: username, name, leaseId: uuid }),
   ]), async (db, org, body) => {
     if (body.role === 'resident') {
       required(await db.query('SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2', [org, body.leaseId]));

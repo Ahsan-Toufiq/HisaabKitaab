@@ -1,6 +1,6 @@
 import { createPool, transaction } from './db.js';
 import { invite } from './auth.js';
-import { login as loginSchema, name as nameSchema } from './validation.js';
+import { username as loginSchema, name as nameSchema } from './validation.js';
 
 const login = loginSchema.parse(process.env.HK_PLATFORM_LOGIN);
 const name = nameSchema.parse(process.env.HK_PLATFORM_NAME);

@@ -11,7 +11,7 @@ export const hashPassword = password => hash(password, { memoryCost: 19456, time
 let dummyHash;
 const credential = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const activeUser = 'u.active AND (u.org_id IS NULL OR o.active)';
-const userColumns = 'u.id, u.name, u.login, u.org_id, u.lease_id, u.role, u.permissions, o.name AS organization';
+const userColumns = 'u.id, u.name, u.login, u.org_id, u.lease_id, u.role, u.permissions, o.name AS organization, o.slug AS workspace';
 
 export async function invite(db, userId) {
   const code = secret();
@@ -41,7 +41,7 @@ export function registerAuth(router, pool, clientAddress) {
       WHERE coalesce(o.slug,'')=$1 AND u.login=$2 AND ${activeUser}`, [body.workspace, body.login]);
     const user = result.rows[0];
     const valid = await verify(user?.password_hash ?? await (dummyHash ??= hashPassword(secret())), body.password);
-    if (!user?.password_hash || !valid) throw new HttpError(401, 'The workspace or sign-in details are incorrect.');
+    if (!user?.password_hash || !valid) throw new HttpError(401, 'The workspace code or sign-in details are incorrect.');
     const token = secret();
     const inserted = await pool.query(`INSERT INTO hisaab_kitaab.sessions(digest,user_id,expires_at)
       SELECT $1,id,now()+interval '8 hours' FROM hisaab_kitaab.users WHERE id=$2 AND password_hash=$3`,
@@ -52,22 +52,26 @@ export function registerAuth(router, pool, clientAddress) {
   });
 
   router.post('/activate', async (req, res) => {
-    const body = z.object({ code: credential, password }).parse(req.body);
+    const body = z.object({ code: credential, password, returnSignInDetails: z.boolean().optional() }).parse(req.body);
     await limit(pool, 'activate-ip:' + clientAddress(req), 12);
     const key = digest(body.code);
     const exists = await pool.query('SELECT 1 FROM hisaab_kitaab.invitations WHERE digest=$1 AND expires_at>now()', [key]);
     if (!exists.rowCount) throw new HttpError(400, 'This invitation has expired or already been used.');
     const hashed = await hashPassword(body.password);
-    await transaction(pool, async db => {
+    const details = await transaction(pool, async db => {
       const candidate = await db.query('SELECT user_id FROM hisaab_kitaab.invitations WHERE digest=$1', [key]);
       if (candidate.rowCount) await db.query('SELECT id FROM hisaab_kitaab.users WHERE id=$1 FOR UPDATE', [candidate.rows[0].user_id]);
       const found = await db.query(`DELETE FROM hisaab_kitaab.invitations
         WHERE digest=$1 AND expires_at>now() RETURNING user_id`, [key]);
       if (!found.rowCount) throw new HttpError(400, 'This invitation has expired or already been used.');
-      await db.query('UPDATE hisaab_kitaab.users SET password_hash=$1 WHERE id=$2', [hashed, found.rows[0].user_id]);
-      await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [found.rows[0].user_id]);
+      const userId = found.rows[0].user_id;
+      const { rows } = await db.query(`UPDATE hisaab_kitaab.users u SET password_hash=$1 WHERE id=$2
+        RETURNING login, (SELECT slug FROM hisaab_kitaab.organizations WHERE id=u.org_id) AS workspace`, [hashed, userId]);
+      await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [userId]);
+      return rows[0];
     });
-    res.status(204).end();
+    if (body.returnSignInDetails) res.json(details);
+    else res.status(204).end();
   });
 
   router.use(async (req, _res, next) => {

@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 export type Ability = 'billing' | 'payments' | 'invoices';
 export type User = {
   id: string; name: string; login: string; role: 'platform' | 'admin' | 'manager' | 'resident';
-  org_id: string | null; lease_id: string | null; organization: string | null; permissions: Ability[];
+  org_id: string | null; lease_id: string | null; organization: string | null; workspace: string | null; permissions: Ability[];
 };
 export type Session = { user: User; token: string };
+export type SignInDetails = { workspace: string | null; login: string };
+export type Invitation = SignInDetails & { code: string };
 export type Page<T> = { rows: T[]; more: boolean };
 export type Lease = { id: string; unit_id: string; resident: string; label: string; property: string; start_month: string; end_month: string | null };
 export type Property = { id: string; name: string; address: string };

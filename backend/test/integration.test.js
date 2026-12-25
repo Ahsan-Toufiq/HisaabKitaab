@@ -64,15 +64,26 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await activate(code);
   await post('/activate', undefined, { code, password }, 400);
   const platform = await login('', platformLogin);
-  const workspace = 'estate-' + suffix;
+  await post('/organizations', platform, { adminName: 'Landlord', login: 'owner@example.test' }, 422);
+  const first = await post('/organizations', platform, { adminName: '  Landlord  ', login: adminLogin.toUpperCase() });
+  assert.match(first.workspace, /^landlord-[a-f0-9]{8}$/);
+  assert.equal(first.login, adminLogin);
+  const directory = await request('/organizations?q=' + first.workspace, { token: platform });
+  assert.deepEqual(directory.rows, [{ id: first.id, name: 'Landlord', slug: first.workspace, active: true }]);
+
   const otherWorkspace = 'other-' + suffix;
-  const first = await post('/organizations', platform, { name: 'Estate ' + suffix, slug: workspace, adminName: 'Landlord', login: adminLogin });
-  await post('/organizations', platform, { name: 'Duplicate', slug: workspace, adminName: 'Landlord', login: adminLogin }, 409);
-  const other = await post('/organizations', platform, { name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: adminLogin });
-  await activate(first.code);
+  const other = await post('/organizations', platform, {
+    name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: adminLogin,
+  });
+  await post('/organizations', platform, { name: 'Duplicate', slug: otherWorkspace, adminName: 'Landlord', login: adminLogin }, 409);
+  const signInDetails = await post('/activate', undefined, { code: first.code, password, returnSignInDetails: true }, 200);
+  assert.deepEqual(signInDetails, { login: adminLogin, workspace: first.workspace });
   await activate(other.code);
-  const admin = await login(workspace, adminLogin);
+  const workspace = first.workspace;
+  const admin = await login(workspace.toUpperCase(), adminLogin);
   const outsider = await login(otherWorkspace, adminLogin);
+  assert.equal((await request('/me', { token: admin })).workspace, workspace);
+  assert.equal((await request('/me', { token: outsider })).workspace, otherWorkspace);
   await request('/organizations', { token: admin, status: 403 });
   await request('/leases', { token: platform, status: 403 });
   const property = await post('/properties', admin, { name: 'North Court', address: 'Main Street' });
@@ -89,6 +100,7 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await request('/leases?sort=invalid', { token: outsider }).then(page => assert.equal(page.rows.length, 0));
 
   const resident = await post('/users', admin, { role: 'resident', login: 'alice', name: 'Alice', leaseId: alice.id });
+  await post('/users', admin, { role: 'manager', login: 'staff@example.test', name: 'Staff', permissions: [] }, 422);
   const manager = await post('/users', admin, { role: 'manager', login: 'staff', name: 'Staff', permissions: ['billing'] });
   await activate(resident.code);
   await activate(manager.code);
