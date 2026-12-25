@@ -1,11 +1,11 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.0. Desktop/mobile sign-in, property and lease edits, revised PDFs, archive retrieval and the manual save fallback passed production Chromium. Six sample leases verified.
-Provisional exports passed local PostgreSQL and mobile Chromium. API 0.2.1 is deploying on Dani. Next: confirm the live provisional PDF, push the frontend, and verify updated totals and archive retrieval.
+Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.1. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
+Next: when an owned hostname is selected, configure the static custom domain, DNS and API origin, then verify HTTPS sign-in.
 
 ## Current release
-- [~] Provisional PDFs and fresh exports when entries change
+- [x] Provisional PDFs and fresh exports when entries change
 - [x] Username migration and property, unit and lease editing
 - [x] Monthly notes, archived PDFs and carry-forward explanation
 - [x] Directional page turns, opening cover and reduced motion
