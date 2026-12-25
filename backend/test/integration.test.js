@@ -122,12 +122,19 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   const details = {...makeLease(a,'Alice'), phone:'+92 300 0000000', cnic:'0000000000000'};
   await put(prefix + '/details', staff, details,403);
   await put(prefix + '/details', admin, {...details, cnic:'123'},422);
+  await put(prefix + '/details', admin, { ...details, start:'2024-12', amount:125000 });
+  const corrected = await request(prefix + '/ledger?month=2025-01', {token:admin});
+  assert.equal(corrected.current.opening,-125000);
+  assert.equal(corrected.current.charges,125000);
   await put(prefix + '/details', admin, details);
   const unitPath = '/units/' + a.id + '/leases';
   assert.equal((await request(unitPath,{token:admin})).rows[0].cnic,'00000-0000000-0');
   assert.equal((await request(unitPath,{token:staff})).rows[0].phone,null);
   await request(unitPath,{token:outsider,status:404});
   await put(prefix + '/note', staff, {month,body:'Keep this original note',color:'#324675'});
+  await put(prefix + '/note', staff, {month:'2025-01',body:'Temporary',color:'#202020'});
+  await put(prefix + '/note', staff, {month:'2025-01',body:'',color:'#202020'});
+  assert.equal((await request(prefix+'/ledger?month=2025-01',{token:admin})).note,null);
   await put(prefix + '/note', staff, {month,body:'Invalid',color:'blue'},422);
   await put(prefix + '/note', outsider, {month,body:'Other',color:'#000000'},404);
   const newRule = { propertyId: property.id, title: 'Electricity', kind: 'variable', start: '2025-02',
@@ -186,6 +193,7 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   assert.ok(data.current.items.some(item => item.title === leaseRule.title && item.amount === 300));
   await request(prefix, { token: admin, method: 'PATCH', body: { end: month }, status: 204 });
   const replacement = await post('/leases', admin, { ...makeLease(a, 'New resident'), start: '2025-03' });
+  await put(prefix + '/details', admin, {...details,end:'2025-03'},409);
   data = await request('/leases/' + replacement.id + '/ledger?month=2025-03', { token: admin });
   assert.ok(!data.current.items.some(item => item.title === leaseRule.title));
   const audit = await request('/audit', { token: admin });
