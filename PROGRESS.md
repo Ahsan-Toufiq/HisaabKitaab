@@ -2,9 +2,10 @@
 
 ## Current State & Next Exact Step
 Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.0. Desktop/mobile sign-in, property and lease edits, revised PDFs, archive retrieval and the manual save fallback passed production Chromium. Six sample leases verified.
-Next: when an owned hostname is selected, configure the static custom domain, DNS and API origin; verify HTTPS sign-in.
+Next: verify provisional PDF exports before and after adding monthly entries, then deploy API and frontend.
 
 ## Current release
+- [~] Provisional PDFs and fresh exports when entries change
 - [x] Username migration and property, unit and lease editing
 - [x] Monthly notes, archived PDFs and carry-forward explanation
 - [x] Directional page turns, opening cover and reduced motion

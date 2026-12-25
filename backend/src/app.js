@@ -56,13 +56,12 @@ export function createHkApi({
     return transaction(pool, async db => {
       const result = await loadLedger(db, req.user, id, period);
       if (pdf) {
-        if (result.current.status === 'draft') throw new HttpError(409, 'Complete outstanding variable charges before exporting.');
         const bytes = await renderInvoice(result);
         const issued = required(await db.query(`INSERT INTO hisaab_kitaab.issued_invoices(org_id,lease_id,month,pdf)
           VALUES ($1,$2,$3,$4) RETURNING id`, [req.user.org_id,id,period + '-01',bytes]));
         await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
           VALUES ($1,$2,'invoice.issued',$3)`, [req.user.org_id,req.user.id,
-          { documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label }]);
+          { documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label, provisional: result.current.status === 'draft' }]);
         return { pdf: bytes, month: period };
       }
       return { ...result, history: result.history.map(({ items, activity, missing, ...row }) => row) };

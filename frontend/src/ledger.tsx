@@ -88,9 +88,10 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Add expense</button>}
       {showPdf && <PdfDownload key={id + month + revision} path={'/leases/' + id + '/invoice?month=' + month} token={session.token}
-        filename={'hisaab-kitaab-' + month + '.pdf'} label="Download PDF" disabled={pending} issue/>}
+        filename={'hisaab-kitaab-' + month + '.pdf'} label="Download PDF" issue/>}
     </div>
     {pending && <div className="notice">
+      <div>The PDF shows recorded entries and marks these totals as provisional.</div>
       {current.missing.length > 0 && <div>Awaiting {current.missing.join(', ')}.</div>}
       {current.earlierMissing > 0 && <div>{current.earlierMissing} outstanding {current.earlierMissing === 1 ? 'entry affects' : 'entries affect'} the opening balance.</div>}
     </div>}

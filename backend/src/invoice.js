@@ -21,10 +21,16 @@ export function renderInvoice({ lease, current, note }) {
   doc.fontSize(10).fillColor(muted).text(lease.organization, 112, 73, { width: 430 });
   doc.y = Math.max(doc.y + 20, 114);
   doc.x = 50;
-  doc.fontSize(25).fillColor(ink).text('Rent statement');
+  const provisional = current.status === 'draft';
+  doc.fontSize(25).fillColor(ink).text(provisional ? 'Provisional rent statement' : 'Rent statement');
   doc.moveDown(.3).fontSize(10).fillColor(muted).text(current.month + '  /  Unit ' + lease.label);
   doc.text(lease.resident + '  /  ' + lease.property);
   if (lease.address) doc.text(lease.address);
+  if (provisional) {
+    doc.moveDown(.5).text('Totals reflect recorded entries and may change.');
+    if (current.missing.length) doc.text('Pending this month: ' + current.missing.join(', '));
+    if (current.earlierMissing) doc.text('Outstanding entries from earlier months may change the opening balance.');
+  }
   doc.moveDown();
 
   function row(label, amount) {

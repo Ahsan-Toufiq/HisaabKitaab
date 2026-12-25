@@ -123,8 +123,8 @@ const eventLabels: Record<string, string> = {
 };
 
 function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
-  const { documentId, month, resident, unit } = event.details;
-  return <div><p>{String(resident)} · Unit {String(unit)} · {String(month)}</p>
+  const { documentId, month, resident, unit, provisional } = event.details;
+  return <div><p>{String(resident)} · Unit {String(unit)} · {String(month)}{provisional === true && ' · Provisional'}</p>
     <PdfDownload path={'/documents/' + documentId} token={token} label="Download issued PDF"
       filename={'hisaab-kitaab-' + month + '-' + documentId + '.pdf'}/></div>;
 }

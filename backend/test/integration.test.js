@@ -145,7 +145,13 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   const invoice = prefix + '/invoice?month=' + month;
   const ledger = prefix + '/ledger?month=' + month;
   assert.equal((await request('/charges?mode=variable&month=' + month, { token: staff })).rows[0].id, rule.id);
-  await request(invoice, { token: admin, status: 409 });
+  const pendingPdf = await post(invoice, admin, undefined, 200);
+  await post(prefix + '/invoice?month=2025-03', admin, undefined, 200);
+  const pendingVersions = (await request('/audit', { token: admin })).rows.filter(row => row.action === 'invoice.issued');
+  assert.deepEqual(pendingVersions.map(row => [row.details.month, row.details.provisional]),
+    [['2025-03', true], [month, true]]);
+  const pendingArchive = '/documents/' + pendingVersions[1].details.documentId;
+  assert.equal((await request(ledger, { token: admin })).current.charges, 100000);
   await request(entry, { token: staff, method: 'PUT', body: { month: '2025-03', amount: 10001 }, status: 422 });
   await request(entry, { token: staff, method: 'PUT', body: { month, amount: 10001, reading: '314' }, status: 204 });
   await request(invoice, { token: staff, status: 403 });
@@ -153,10 +159,13 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   assert.equal(data.current.opening, -100000);
   assert.equal(data.current.charges, 106251);
   assert.equal(data.current.balance, -206251);
-  const firstPdf = await request(invoice, { token: aliceToken });
+  const firstPdf = await post(invoice, aliceToken, undefined, 200);
+  assert.notDeepEqual(firstPdf, pendingPdf);
+  assert.deepEqual(await request(pendingArchive, { token: admin }), pendingPdf);
 
   assert.deepEqual(data.note,{body:'Keep this original note',color:'#324675'});
   const archive = (await request('/audit',{token:admin})).rows.find(row => row.action==='invoice.issued');
+  assert.equal(archive.details.provisional, false);
   const archivePath = '/documents/' + archive.details.documentId;
   await request(archivePath,{token:outsider,status:404});
   await request(archivePath,{token:staff,status:403});
