@@ -2,7 +2,7 @@
 
 ## Current State & Next Exact Step
 Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.0. Desktop/mobile sign-in, property and lease edits, revised PDFs, archive retrieval and the manual save fallback passed production Chromium. Six sample leases verified.
-Next: verify provisional PDF exports before and after adding monthly entries, then deploy API and frontend.
+Provisional exports passed local PostgreSQL and mobile Chromium. API 0.2.1 is deploying on Dani. Next: confirm the live provisional PDF, push the frontend, and verify updated totals and archive retrieval.
 
 ## Current release
 - [~] Provisional PDFs and fresh exports when entries change
