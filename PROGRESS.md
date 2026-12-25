@@ -1,20 +1,19 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Render static frontend is live and Dani commit `0361165` is building. Verify `/api/hk/health`, sign-in, PDF, and host health when the deploy turns live.
-Production HK schema is migrated. Runtime role has zero access to the 57 existing host tables.
+Live at https://hisaab-kitaab-85vr.onrender.com with Dani's `0361165` API. Owner activation issued. Production browser verification passed and test records were removed.
+When the owner supplies a custom hostname, add it to the static site, configure DNS, add its exact API origin, then verify HTTPS and sign-in.
 
 ## Foundation
-- [x] Project, transparent navy/brass mark, isolated schema, and role-based API
+- [x] Private repo, transparent navy/brass mark, dedicated PostgreSQL schema and roles
 
 ## Product
-- [x] Platform, landlord, manager, and resident workflows
-- [x] Rent terms, variable and shared expenses, payments, audit, and regenerated PDF
+- [x] Platform, landlord, manager, and resident access
+- [x] Rent, shared and one-time expenses, payments, carry-forward, audit, and regenerated PDFs
 - [x] Responsive book workspace
 
 ## Release
-- [x] TypeScript build, PostgreSQL integration suite, and desktop/mobile browser workflow
-- [x] Private GitHub repository, production HK schema and roles, and live Render static frontend
-- [~] Dani Fastify mount deployed from `0361165`
-- [ ] Live frontend, API, and existing-host smoke test
-- [ ] Custom hostname once an owned domain is selected
+- [x] TypeScript build, PostgreSQL integration tests, and local desktop/mobile browser workflow
+- [x] Render static site, Dani Fastify mount, schema migrations, and role isolation
+- [x] Live browser onboarding, billing, PDF, mobile, resident access, and Dani health
+- [ ] Custom hostname pending domain selection

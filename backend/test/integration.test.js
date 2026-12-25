@@ -15,7 +15,8 @@ const month = '2025-02';
 test('HK API isolates workspaces and roles and regenerates current PDFs', { skip: !databaseUrl }, async t => {
   assert.equal(new URL(databaseUrl).pathname, '/hisaab_test', 'Use a dedicated hisaab_test database.');
   const pool = createPool(databaseUrl);
-  const hk = createHkApi({ databaseUrl, origins: [origin] });
+  const suffix = randomUUID().slice(0, 8);
+  const hk = createHkApi({ databaseUrl, origins: [origin], clientAddress: () => 'integration-' + suffix });
   const app = express();
   app.get('/api/host', (_req, res) => res.json({ host: true }));
   app.use('/api/hk', hk.router);
@@ -23,7 +24,6 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   t.after(async () => { server.close(); await Promise.all([hk.close(), pool.end()]); });
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
-  const suffix = randomUUID().slice(0, 8);
   const adminLogin = 'landlord-' + suffix;
   const platformLogin = 'platform-' + suffix;
 
@@ -138,6 +138,16 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   data = await request(prefix + '/ledger?month=2025-03', { token: admin });
   assert.equal(data.current.opening, 20000);
   assert.equal(data.current.balance, -80000);
+  const leaseRule = { propertyId: property.id, title: 'Resident service', kind: 'fixed', amount: 300,
+    interval: 1, start: month, split: 'equal', targets: [{ unitId: a.id, leaseId: alice.id, weight: 1 }] };
+  await post('/charges', admin, { ...leaseRule, targets: [{ unitId: b.id, leaseId: alice.id, weight: 1 }] }, 422);
+  await post('/charges', admin, leaseRule);
+  data = await request(ledger, { token: aliceToken });
+  assert.ok(data.current.items.some(item => item.title === leaseRule.title && item.amount === 300));
+  await request(prefix, { token: admin, method: 'PATCH', body: { end: month }, status: 204 });
+  const replacement = await post('/leases', admin, { ...makeLease(a, 'New resident'), start: '2025-03' });
+  data = await request('/leases/' + replacement.id + '/ledger?month=2025-03', { token: admin });
+  assert.ok(!data.current.items.some(item => item.title === leaseRule.title));
   const audit = await request('/audit', { token: admin });
   assert.equal(audit.rows.filter(event => event.action === 'expenses.added').length, 1);
   assert.ok(audit.rows.some(event => event.action === 'ledger.adjustment'));
