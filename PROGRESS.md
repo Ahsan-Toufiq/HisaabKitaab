@@ -1,14 +1,15 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Production has unique usernames. December 2026 arrears verified from October 2023 lease and zero recorded historical payments.
-Local PostgreSQL and Chromium verified editing, sign-in and PDF history. Next: confirm live API 0.2.0, publish the static build, verify sample records and repeat browser checks.
+API 0.2.0 and the new workspace are live. Verified six sample leases and live edits, sign-in and retrieval of the exact original PDF.
+Next: verify the explicit save link in production Chromium after suppressing an automatic download.
 
 ## Current release
 - [x] Username migration and property, unit and lease editing
 - [x] Monthly notes, archived PDFs and carry-forward explanation
 - [x] Directional page turns, opening cover and reduced motion
-- [~] Scoped sample records and production verification
+- [x] Scoped sample records and live workflow verification
+- [~] Direct save link for browsers that suppress automatic downloads
 
 ## Foundation
 - [x] Private repo, transparent navy/brass mark, dedicated PostgreSQL schema and roles

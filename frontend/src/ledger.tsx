@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
-import { can, download, initials, money, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
-import { amount, BackButton, Dialog, EditForm, Empty, ErrorNotice, Feedback, Label, MoneyField,
+import { ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
+import { can, initials, money, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
+import { PdfDownload } from './pdf-download';
+import { amount, BackButton, Dialog, EditForm, Empty, Feedback, Label, MoneyField,
   PagedFooter, SearchField, useList, value } from './ui';
 
 const statuses = {
@@ -58,8 +59,6 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
 }) {
   const result = useResource<Ledger>('/leases/' + id + '/ledger?month=' + encodeURIComponent(month), session.token, revision);
   const [action, setAction] = useState<Action>();
-  const [error, setError] = useState('');
-  const [exporting, setExporting] = useState(false);
   const [count, setCount] = useState(1);
   const { user } = session;
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
@@ -67,20 +66,12 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
-  async function exportInvoice() {
-    setError('');
-    setExporting(true);
-    try { await download('/leases/' + id + '/invoice?month=' + month, session.token, 'hisaab-kitaab-' + month + '.pdf', 'POST'); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to export the statement.'); }
-    finally { setExporting(false); }
-  }
   return <>
     <header className="statement-heading">
       <div><div className="eyebrow">{lease.property} <span>·</span> Unit {lease.label}</div><h2>{lease.resident}</h2>
         <p>{monthLabel(month)} statement</p></div>
       <span className={'status ' + current.status}>{statuses[current.status]}</span>
     </header>
-    {error && <ErrorNotice message={error}/>}
     <div className="summary-grid">
       <div><span>{current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Credit carried forward' : 'Opening balance'}</span><strong>{money(Math.abs(current.opening))}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
@@ -96,7 +87,8 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     <div className="button-row statement-actions">
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Add expense</button>}
-      {showPdf && <button className="button" disabled={pending || exporting} onClick={exportInvoice}><ArrowDownToLine size={17}/>{exporting ? 'Preparing…' : 'Download PDF'}</button>}
+      {showPdf && <PdfDownload key={id + month + revision} path={'/leases/' + id + '/invoice?month=' + month} token={session.token}
+        filename={'hisaab-kitaab-' + month + '.pdf'} label="Download PDF" disabled={pending} issue/>}
     </div>
     {pending && <div className="notice">
       {current.missing.length > 0 && <div>Awaiting {current.missing.join(', ')}.</div>}

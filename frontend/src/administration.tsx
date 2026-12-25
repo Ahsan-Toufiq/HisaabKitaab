@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
-import { download, save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
+import { save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
+import { PdfDownload } from './pdf-download';
 import type { ScreenProps } from './properties';
 import { CodeCard, Dialog, EditForm, Empty, Feedback, Label, PagedFooter, SearchField, useList, value } from './ui';
 
@@ -123,9 +124,9 @@ const eventLabels: Record<string, string> = {
 
 function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
   const { documentId, month, resident, unit } = event.details;
-  return <EditForm label="Download issued PDF" submit={async () => {
-    await download('/documents/' + documentId, token, 'hisaab-kitaab-' + month + '-' + documentId + '.pdf');
-  }}><p>{String(resident)} · Unit {String(unit)} · {String(month)}</p></EditForm>;
+  return <div><p>{String(resident)} · Unit {String(unit)} · {String(month)}</p>
+    <PdfDownload path={'/documents/' + documentId} token={token} label="Download issued PDF"
+      filename={'hisaab-kitaab-' + month + '-' + documentId + '.pdf'}/></div>;
 }
 
 export function AuditLog({ session, revision, refresh }: ScreenProps) {

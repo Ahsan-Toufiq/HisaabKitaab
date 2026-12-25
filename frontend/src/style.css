@@ -284,3 +284,6 @@ dialog::backdrop { background: #16203378; }
   .turning-leaf { animation-duration: .32s; }
 }
 @media (prefers-reduced-motion: reduce) { .turning-leaf,.opening-cover { display: none; } }
+
+.pdf-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdf-download a { color: var(--ink-soft); font-size: .78rem; text-underline-offset: 3px; }

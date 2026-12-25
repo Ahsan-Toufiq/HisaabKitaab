@@ -70,13 +70,8 @@ export async function save<T>(path: string, token: string, method: string, body:
     method, body: JSON.stringify(body), headers: key ? { 'Idempotency-Key': key } : undefined,
   });
 }
-export async function download(path: string, token: string, name: string, method = 'GET') {
-  const url = URL.createObjectURL(await (await request(path, token, { method })).blob());
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+export async function fetchPdf(path: string, token: string, method: 'POST' | 'GET', signal: AbortSignal) {
+  return (await request(path, token, { method, signal })).blob();
 }
 
 export function useResource<T>(path: string | null, token: string, revision = 0) {
