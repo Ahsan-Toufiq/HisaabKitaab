@@ -3,58 +3,171 @@ import { fileURLToPath } from 'node:url';
 
 const brand = fileURLToPath(new URL('../assets/brand-mark.png', import.meta.url));
 const font = fileURLToPath(new URL('../assets/NotoSans.ttf', import.meta.url));
-const money = amount => 'PKR ' + new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2 }).format(amount / 100);
+const serif = fileURLToPath(new URL('../assets/Newsreader-Medium.ttf', import.meta.url));
+const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
+const amount = value => amounts.format(value / 100);
+const singleLine = value => value.trim().replace(/\s+/g, ' ');
+
 const ink = '#202c42';
-const muted = '#536078';
+const muted = '#526077';
+const brass = '#a68148';
+const paper = '#f7f4ed';
+const rule = '#ded9ce';
+const softBlue = '#eef1f6';
 
 export function renderInvoice({ lease, current, note }) {
-  const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: 'Hisaab Kitaab rent statement ' + current.month } });
+  const provisional = current.status === 'draft';
+  const title = provisional ? 'Provisional rent statement' : 'Rent statement';
+  const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
+  const issued = dates.format(new Date());
+  const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true,
+    info: { Title: title + ' | ' + period, Author: 'Hisaab Kitaab' } });
   const chunks = [];
   const finished = new Promise((resolve, reject) => {
     doc.on('data', chunk => chunks.push(chunk));
     doc.once('error', reject);
     doc.once('end', () => resolve(Buffer.concat(chunks)));
   });
-  doc.font(font);
-  doc.image(brand, 50, 45, { fit: [49, 49] });
-  doc.fillColor(ink).fontSize(16).text('Hisaab Kitaab', 112, 50);
-  doc.fontSize(10).fillColor(muted).text(lease.organization, 112, 73, { width: 430 });
-  doc.y = Math.max(doc.y + 20, 114);
-  doc.x = 50;
-  const provisional = current.status === 'draft';
-  doc.fontSize(25).fillColor(ink).text(provisional ? 'Provisional rent statement' : 'Rent statement');
-  doc.moveDown(.3).fontSize(10).fillColor(muted).text(current.month + '  /  Unit ' + lease.label);
-  doc.text(lease.resident + '  /  ' + lease.property);
-  if (lease.address) doc.text(lease.address);
+
+  const left = 42;
+  const width = doc.page.width - left * 2;
+  const right = left + width;
+  const bottom = doc.page.height - 79;
+  let y = 42;
+
+  function style(size, color, face = font) {
+    return doc.font(face).fontSize(size).fillColor(color);
+  }
+
+  function text(value, x, top, span, { size = 10, color = ink, face = font, align = 'left' } = {}) {
+    style(size, color, face).text(value, x, top, { width: span, align, paragraphGap: 0 });
+    return doc.y;
+  }
+
+  function label(value, x, top, span, align = 'left', color = muted) {
+    return text(value, x, top, span, { size: 8.5, color, align });
+  }
+
+  function line(top, color = rule) {
+    doc.lineWidth(.55).strokeColor(color).moveTo(left, top).lineTo(right, top).stroke();
+  }
+
+  function newPage() {
+    doc.addPage();
+    label('HISAAB KITAAB', left, 43, 120, 'left', ink);
+    text(title + ' / ' + period, left + 120, 41, width - 120, { size: 9, color: muted, align: 'right' });
+    line(63, brass);
+    y = 80;
+  }
+
+  function fit(height) {
+    if (y + height <= bottom) return false;
+    newPage();
+    return true;
+  }
+
+  doc.image(brand, left, 40, { fit: [36, 32] });
+  text('Hisaab Kitaab', left + 46, 42, 230, { size: 16, face: serif });
+  label('ISSUED ' + issued.toUpperCase(), right - 145, 47, 145, 'right');
+  line(80, brass);
+  y = text(title, left, 94, width, { size: 35, face: serif }) + 8;
+  y = text(period, left, y, width, { size: 13, color: muted }) + 22;
+
+  const column = (width - 22) / 2;
+  const propertyX = left + column + 22;
+  label('BILLED TO', left, y, column);
+  label('PROPERTY / UNIT', propertyX, y, column);
+  const tenantEnd = text(singleLine(lease.resident), left, y + 15, column, { size: 12 });
+  let propertyEnd = text(singleLine(lease.property), propertyX, y + 15, column, { size: 12 });
+  propertyEnd = text('Unit ' + singleLine(lease.label), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
+  if (lease.address) propertyEnd = text(singleLine(lease.address), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
+  y = Math.max(tenantEnd, propertyEnd) + 17;
+
+  const balanceTitle = current.balance < 0 ? 'Amount due' : current.balance > 0 ? 'Credit balance' : 'Balance settled';
+  const balance = 'PKR ' + amount(Math.abs(current.balance));
+  const summary = [
+    [current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Opening credit' : 'Opening balance', Math.abs(current.opening)],
+    ['New charges', current.charges],
+    ['Payments received', current.paid],
+    ...(current.adjustments ? [['Net adjustments', current.adjustments]] : []),
+  ];
+  const cardHeight = 98;
+  fit(cardHeight);
+  doc.rect(left, y, width, cardHeight).fill(paper);
+  doc.rect(left, y, 3, cardHeight).fill(brass);
+  label('STATEMENT BALANCE', left + 16, y + 15, column);
+  const balanceWidth = column + 9;
+  const displaySize = Math.min(25, 25 * balanceWidth / style(25, ink, serif).widthOfString(balance));
+  text(balance, left + 16, y + 30, balanceWidth, { size: displaySize, face: serif });
+  text(provisional ? 'Provisional ' + balanceTitle.toLowerCase() : balanceTitle, left + 16, y + 65, column, { size: 10, color: muted });
+  const summaryX = propertyX + 3;
+  summary.forEach(([name, value], index) => {
+    const top = y + 15 + index * 17;
+    text(name, summaryX, top, 107, { size: 8.5, color: muted });
+    text(amount(value), summaryX + 107, top, right - 14 - summaryX - 107, { size: 9, align: 'right' });
+  });
+  y += cardHeight + 15;
+
+  function section(heading, rows, { values = false, empty, color = ink, compact = false } = {}) {
+    const headingHeight = values ? 53 : 29;
+    const bodyWidth = width - (values ? 155 : 20);
+    const padding = compact ? 3 : 6;
+    const rowHeight = body => Math.max(compact ? 19 : 28,
+      style(10, color).heightOfString(body, { width: bodyWidth }) + padding * 2);
+    function header(continued) {
+      y = text(heading + (continued ? ' (continued)' : ''), left, y, width, { size: 17, face: serif }) + 5;
+      if (values) {
+        doc.rect(left, y, width, 21).fill(softBlue);
+        label('DESCRIPTION', left + 9, y + 6, bodyWidth);
+        label('AMOUNT (PKR)', right - 144, y + 6, 135, 'right');
+        y += 21;
+      }
+    }
+    fit(headingHeight + (rows.length ? rowHeight(rows[0][0]) : 25));
+    header(false);
+    if (!rows.length) {
+      y = text(empty, left, y + 7, width, { size: 9, color: muted }) + 14;
+      return;
+    }
+    for (const [body, value] of rows) {
+      const height = rowHeight(body);
+      if (fit(height)) header(true);
+      text(body, left + 9, y + padding, bodyWidth, { color });
+      if (values) text(amount(value), right - 144, y + 6, 135, { align: 'right' });
+      y += height;
+      line(y);
+    }
+    y += 16;
+  }
+
   if (provisional) {
-    doc.moveDown(.5).text('Totals reflect recorded entries and may change.');
-    if (current.missing.length) doc.text('Pending this month: ' + current.missing.join(', '));
-    if (current.earlierMissing) doc.text('Outstanding entries from earlier months may change the opening balance.');
-  }
-  doc.moveDown();
+    const pendingRows = current.missing.map(name => ['Awaiting ' + singleLine(name)]);
+    if (current.earlierMissing) pendingRows.push([
+      'Outstanding entries from earlier months may change the opening balance.',
+    ]);
+    section('Pending entries', [['Totals reflect recorded entries and may change.'], ...pendingRows], { compact: true });
 
-  function row(label, amount) {
-    doc.fontSize(10);
-    const height = Math.max(doc.heightOfString(label, { width: 325 }), 13);
-    if (doc.y + height + 24 > doc.page.height - 55) doc.addPage();
-    const top = doc.y;
-    const right = doc.page.width - 50;
-    doc.strokeColor('#ded9ce').lineWidth(.5).moveTo(50, top).lineTo(right, top).stroke();
-    doc.fillColor(ink).text(label, 50, top + 8, { width: 325 });
-    doc.text(money(amount), 385, top + 8, { width: right - 385, align: 'right' });
-    doc.y = top + height + 18;
-    doc.x = 50;
+  }
+  section('Itemized charges', current.items.map(item => [
+    singleLine(item.title) + (item.kind === 'shared' ? ' (shared)' : ''), item.amount,
+  ]), { values: true, empty: 'No new charges for this period.' });
+  section('Payments and adjustments', current.activity.map(movement => [
+    [movement.kind === 'payment' ? 'Payment received' : 'Balance adjustment', movement.received_on,
+      movement.note && singleLine(movement.note)].filter(Boolean).join(' / '), movement.amount,
+  ]), { values: true, empty: 'No payments or adjustments recorded for this period.' });
+  if (note) {
+    section('Statement note', note.body.split(/\r?\n/).map(singleLine).filter(Boolean).map(body => [body]), { color: note.color });
   }
 
-  row(current.opening < 0 ? 'Prior amount due' : 'Opening credit / balance', Math.abs(current.opening));
-  for (const item of current.items) row(item.title, -item.amount);
-  for (const movement of current.activity) {
-    const heading = movement.kind === 'payment' ? 'Payment received' : 'Balance adjustment';
-    row([heading, movement.received_on, movement.note].filter(Boolean).join(' · '), movement.amount);
+  const pages = doc.bufferedPageRange();
+  for (let page = 0; page < pages.count; page++) {
+    doc.switchToPage(page);
+    line(bottom + 13, brass);
+    style(8, muted).text(singleLine(lease.organization), left, bottom + 19, { width: width - 75, height: 18, ellipsis: true });
+    label((page + 1) + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
   }
-  row(current.balance < 0 ? 'Amount due' : current.balance > 0 ? 'Credit balance' : 'Closing balance', Math.abs(current.balance));
-  if (note) doc.moveDown().fontSize(11).fillColor(note.color).text(note.body, { width: 480 });
-  doc.moveDown().fontSize(9).fillColor(muted).text('Generated ' + new Date().toISOString().slice(0, 10));
   doc.end();
   return finished;
 }
