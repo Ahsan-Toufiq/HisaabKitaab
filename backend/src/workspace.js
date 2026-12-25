@@ -4,7 +4,7 @@ import { checkOccupancy, leaseDetails, registerLeaseRecords } from './lease-reco
 import { isScheduled } from './billing.js';
 import { transaction } from './db.js';
 import { HttpError, required } from './errors.js';
-import { billingMonth, cents, date, month, name, note, paging, permissions, username, uuid } from './validation.js';
+import { billingMonth, cents, date, month, name, note, paging, permissions, propertyFields, username, uuid } from './validation.js';
 
 function mutation(router, pool, method, path, access, schema, run, { replay = false } = {}) {
   router[method](path, async (req, res) => {
@@ -88,7 +88,8 @@ export function registerWorkspace(router, pool) {
   router.get('/properties', async (req, res) => {
     requireAccess(req.user, 'read');
     const { page, q } = paging.parse(req.query);
-    const result = await pool.query(`SELECT id,name,address FROM hisaab_kitaab.properties
+    const result = await pool.query(`SELECT id,name,address,due_day AS "dueDay",payment_instructions AS "paymentInstructions"
+      FROM hisaab_kitaab.properties
       WHERE org_id=$1 AND ($2='' OR strpos(lower(name),lower($2))>0)
       ORDER BY name,id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
@@ -103,9 +104,9 @@ export function registerWorkspace(router, pool) {
     res.json({ rows: result.rows.slice(0, 200), more: result.rowCount > 200 });
   });
 
-  mutation(router, pool, 'post', '/properties', 'admin', z.object({ name, address: note }), async (db, org, body) =>
-    created('property.created', required(await db.query(`INSERT INTO hisaab_kitaab.properties(org_id,name,address)
-      VALUES ($1,$2,$3) RETURNING id`, [org, body.name, body.address]))));
+  mutation(router, pool, 'post', '/properties', 'admin', propertyFields, async (db, org, body) =>
+    created('property.created', required(await db.query(`INSERT INTO hisaab_kitaab.properties(org_id,name,address,due_day,payment_instructions)
+      VALUES ($1,$2,$3,$4,$5) RETURNING id`, [org, body.name, body.address, body.dueDay ?? null, body.paymentInstructions ?? '']))));
 
   mutation(router, pool, 'post', '/properties/:id/units', 'admin', z.object({ label: name }), async (db, org, body, property) => {
     required(await db.query('SELECT id FROM hisaab_kitaab.properties WHERE org_id=$1 AND id=$2', [org, property]));

@@ -4,9 +4,10 @@
 Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.2. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
 Verified /admin activation, sign-in and sign-out, plus account-type enforcement on both live pages.
 Redesigned A4 bills verified in production for provisional and updated statements. Local visual checks covered multi-page tables.
-Next: configure a custom domain when an owned hostname is selected.
+Optional property terms passed the production build and local PostgreSQL tests. Migration 004 is applied. Next: verify API 0.2.3 and test both details in a live generated PDF.
 
 ## Current release
+- [~] Optional property due day and payment instructions on bills
 - [x] Redesigned rent statement PDFs
 - [x] Dedicated superadmin sign-in at /admin
 - [x] Provisional PDFs and fresh exports when entries change

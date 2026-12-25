@@ -4,8 +4,9 @@ import { billingMonth } from './validation.js';
 
 export async function loadLedger(db, user, id, month) {
   const residentLease = user.role === 'resident' ? user.lease_id : null;
-  const lease = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
-    l.start_month::text,l.end_month::text,u.label,p.name AS property,p.address,o.name AS organization
+  const { due_day: dueDay, payment_instructions: paymentInstructions, ...lease } = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
+    l.start_month::text,l.end_month::text,u.label,p.name AS property,p.address,o.name AS organization,
+    p.due_day,p.payment_instructions
     FROM hisaab_kitaab.leases l
     JOIN hisaab_kitaab.units u ON (u.org_id,u.property_id,u.id)=(l.org_id,l.property_id,l.unit_id)
     JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(l.org_id,l.property_id)
@@ -38,8 +39,11 @@ export async function loadLedger(db, user, id, month) {
   const note = await db.query(`SELECT body,color FROM hisaab_kitaab.invoice_notes
     WHERE org_id=$1 AND lease_id=$2 AND month=$3 AND body<>''`, [user.org_id,id,period]);
 
+  const [year, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const dueDate = dueDay === null ? null : month + '-' + String(Math.min(dueDay, lastDay)).padStart(2, '0');
   return {
-    note: note.rows[0] ?? null, lease,
+    dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
     ...calculateLedger({ lease, terms: terms.rows, rules: rules.rows, entries: entries.rows,
       expenses: expenses.rows, movements: movements.rows }, month),
   };

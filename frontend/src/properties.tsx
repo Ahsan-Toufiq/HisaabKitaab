@@ -36,7 +36,9 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
     </section>
     {newProperty && <Dialog title={newProperty === 'new' ? 'Add property' : 'Edit property'} close={() => setNewProperty(undefined)}>
       <EditForm submit={async form => {
-        const body = { name: value(form, 'name'), address: value(form, 'address') };
+        const day = value(form, 'dueDay');
+        const body = { name: value(form, 'name'), address: value(form, 'address'),
+          dueDay: day ? Number(day) : null, paymentInstructions: value(form, 'paymentInstructions') };
         if (newProperty === 'new') {
           const result = await save<{ id: string }>('/properties', token, 'POST', body);
           list.setSearch(''); list.change(1); choose(result.id);
@@ -45,6 +47,13 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
       }}>
         <Label title="Property name"><input name="name" defaultValue={newProperty === 'new' ? '' : newProperty.name} maxLength={120} required/></Label>
         <Label title="Address"><textarea name="address" defaultValue={newProperty === 'new' ? '' : newProperty.address} maxLength={500}/></Label>
+        <Label title="Monthly due day (optional)" hint="Choose 1–31. Shorter months use their last day.">
+          <input type="number" name="dueDay" min={1} max={31} step={1} defaultValue={newProperty === 'new' ? '' : newProperty.dueDay ?? ''}/>
+        </Label>
+        <Label title="Payment instructions (optional)" hint="Shown on statements and PDFs for this property.">
+          <textarea name="paymentInstructions" rows={3} maxLength={500}
+            defaultValue={newProperty === 'new' ? '' : newProperty.paymentInstructions}/>
+        </Label>
       </EditForm>
     </Dialog>}
   </div>;
@@ -66,6 +75,11 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
     <header className="statement-heading"><div><div className="eyebrow">Property register</div><h2>{property.name}</h2><p>{property.address}</p></div></header>
     {admin && <div className="button-row"><button className="button" onClick={editProperty}>Edit property</button>
       <button className="button primary" onClick={() => setEdit('new')}><Plus size={16}/> Add unit</button></div>}
+    {(property.dueDay || property.paymentInstructions) && <section className="line-section">
+      <h3>Bill settings</h3>
+      {property.dueDay && <p>Monthly due day: {property.dueDay}</p>}
+      {property.paymentInstructions && <p className="bill-note">{property.paymentInstructions}</p>}
+    </section>}
     <div className="line-section"><h3>Units</h3>
       <SearchField value={list.search} change={list.setSearch} placeholder="Find a unit"/>
       <Feedback {...units} retry={refresh}/>

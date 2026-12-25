@@ -6,6 +6,7 @@ const font = fileURLToPath(new URL('../assets/NotoSans.ttf', import.meta.url));
 const serif = fileURLToPath(new URL('../assets/Newsreader-Medium.ttf', import.meta.url));
 const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dueDates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
 const amount = value => amounts.format(value / 100);
 const singleLine = value => value.trim().replace(/\s+/g, ' ');
@@ -17,7 +18,7 @@ const paper = '#f7f4ed';
 const rule = '#ded9ce';
 const softBlue = '#eef1f6';
 
-export function renderInvoice({ lease, current, note }) {
+export function renderInvoice({ lease, current, note, dueDate, paymentInstructions }) {
   const provisional = current.status === 'draft';
   const title = provisional ? 'Provisional rent statement' : 'Rent statement';
   const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
@@ -73,7 +74,9 @@ export function renderInvoice({ lease, current, note }) {
   label('ISSUED ' + issued.toUpperCase(), right - 145, 47, 145, 'right');
   line(80, brass);
   y = text(title, left, 94, width, { size: 35, face: serif }) + 8;
-  y = text(period, left, y, width, { size: 13, color: muted }) + 22;
+  if (dueDate) text('Due ' + dueDates.format(new Date(dueDate + 'T00:00:00Z')), right - 210, y, 210,
+    { size: 13, align: 'right' });
+  y = text(period, left, y, width - 220, { size: 13, color: muted }) + 22;
 
   const column = (width - 22) / 2;
   const propertyX = left + column + 22;
@@ -157,9 +160,9 @@ export function renderInvoice({ lease, current, note }) {
     [movement.kind === 'payment' ? 'Payment received' : 'Balance adjustment', movement.received_on,
       movement.note && singleLine(movement.note)].filter(Boolean).join(' / '), movement.amount,
   ]), { values: true, empty: 'No payments or adjustments recorded for this period.' });
-  if (note) {
-    section('Statement note', note.body.split(/\r?\n/).map(singleLine).filter(Boolean).map(body => [body]), { color: note.color });
-  }
+  const paragraphs = body => body.split(/\r?\n/).map(singleLine).filter(Boolean).map(line => [line]);
+  if (paymentInstructions) section('Payment instructions', paragraphs(paymentInstructions), { compact: true });
+  if (note) section('Statement note', paragraphs(note.body), { color: note.color });
 
   const pages = doc.bufferedPageRange();
   for (let page = 0; page < pages.count; page++) {

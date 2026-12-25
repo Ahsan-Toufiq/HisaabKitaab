@@ -62,14 +62,15 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const [count, setCount] = useState(1);
   const { user } = session;
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
-  const { lease, current, history, note } = result.data;
+  const { lease, current, history, note, dueDate, paymentInstructions } = result.data;
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
   return <>
     <header className="statement-heading">
       <div><div className="eyebrow">{lease.property} <span>·</span> Unit {lease.label}</div><h2>{lease.resident}</h2>
-        <p>{monthLabel(month)} statement</p></div>
+        <p>{monthLabel(month)} statement{dueDate && <> · Due <time dateTime={dueDate}>{new Intl.DateTimeFormat('en-GB',
+          { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(dueDate + 'T00:00:00Z'))}</time></>}</p></div>
       <span className={'status ' + current.status}>{statuses[current.status]}</span>
     </header>
     <div className="summary-grid">
@@ -108,6 +109,10 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
           <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
     </div>
+    {paymentInstructions && <section className="line-section">
+      <h3>Payment instructions</h3>
+      <p className="bill-note">{paymentInstructions}</p>
+    </section>}
     {(note || can(user, 'billing')) && <section className="line-section">
       <h3>Statement note</h3>
       {note && <p className="bill-note" style={{ color: note.color }}>{note.body}</p>}

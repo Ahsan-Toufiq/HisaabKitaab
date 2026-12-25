@@ -13,6 +13,12 @@ export const login = normalizedLogin.regex(/^[a-z0-9][a-z0-9_.@+-]{1,119}$/, 'En
 
 export const name = z.string().trim().min(1).max(120);
 export const note = z.string().trim().max(500);
+export const propertyFields = z.object({
+  name,
+  address: note,
+  dueDay: z.number().int().min(1).max(31).nullable().optional(),
+  paymentInstructions: note.optional(),
+});
 export const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/, 'Enter your workspace code, for example orchard-properties-a1b2c3d4.');
 export const permissions = z.array(z.enum(['billing', 'payments', 'invoices'])).max(3).transform(values => [...new Set(values)]);
 export const paging = z.object({

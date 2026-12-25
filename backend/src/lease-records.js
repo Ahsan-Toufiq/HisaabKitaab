@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requireAccess } from './auth.js';
 import { HttpError, required } from './errors.js';
-import { billingMonth, cents, month, name, note, paging, uuid } from './validation.js';
+import { billingMonth, cents, month, name, paging, propertyFields, uuid } from './validation.js';
 
 const cnic = z.string().trim().regex(/^(?:\d{13}|\d{5}-\d{7}-\d|)$/, 'Enter a 13-digit CNIC.')
   .transform(value => value ? value.replaceAll('-', '').replace(/^(\d{5})(\d{7})(\d)$/, '$1-$2-$3') : null);
@@ -19,10 +19,14 @@ export async function checkOccupancy(db, org, unit, start, end, except = null) {
 }
 
 export function registerLeaseRecords(router, pool, mutation) {
-  mutation(router, pool, 'patch', '/properties/:id', 'admin', z.object({ name, address: note }), async (db, org, body, id) => {
-    required(await db.query('UPDATE hisaab_kitaab.properties SET name=$3,address=$4 WHERE org_id=$1 AND id=$2 RETURNING id',
-      [org, id, body.name, body.address]));
-    return { event: 'property.updated', details: { id, ...body } };
+  mutation(router, pool, 'patch', '/properties/:id', 'admin', propertyFields, async (db, org, body, id) => {
+    const { name, address, dueDay, paymentInstructions } = body;
+    required(await db.query(`UPDATE hisaab_kitaab.properties SET name=$3,address=$4,
+      due_day=CASE WHEN $5 THEN $6 ELSE due_day END,
+      payment_instructions=coalesce($7,payment_instructions)
+      WHERE org_id=$1 AND id=$2 RETURNING id`,
+    [org, id, name, address, dueDay !== undefined, dueDay ?? null, paymentInstructions ?? null]));
+    return { event: 'property.updated', details: { id, name, address, dueDay, paymentInstructionsUpdated: paymentInstructions !== undefined } };
   });
   mutation(router, pool, 'patch', '/units/:id', 'admin', z.object({ label: name }), async (db, org, body, id) => {
     required(await db.query('UPDATE hisaab_kitaab.units SET label=$3 WHERE org_id=$1 AND id=$2 RETURNING id', [org, id, body.label]));
