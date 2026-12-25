@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BookOpen, Building2, CalendarDays, Check, ClipboardList, LogOut, ReceiptText, Users } from 'lucide-react';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/newsreader';
+import './style.css';
+import { api, initials, monthLabel, monthNow, type Session } from './api';
+import { AuthScreen } from './auth-screen';
+import { Accounts, AuditLog } from './administration';
+import { Billing } from './billing-screen';
+import { Ledgers } from './ledger';
+import { Properties } from './properties';
+import { Brand } from './ui';
+
+const tabs = [
+  { id: 'ledger', label: 'Tenant ledgers', icon: BookOpen },
+  { id: 'billing', label: 'Billing desk', icon: ReceiptText },
+  { id: 'properties', label: 'Properties', icon: Building2 },
+  { id: 'accounts', label: 'Access', icon: Users },
+  { id: 'audit', label: 'Activity log', icon: ClipboardList },
+] as const;
+
+function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
+  const { user, token } = session;
+  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'ledger');
+  const [period, setPeriod] = useState(monthNow);
+  const [revision, setRevision] = useState(0);
+  const [toast, notify] = useState('');
+  const platform = user.role === 'platform';
+  const resident = user.role === 'resident';
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => notify(''), 4300);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      api('/me', token).catch(error => { if (error.status === 401) logout('Your session ended. Sign in again.'); });
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [token, logout]);
+  const props = { session, month: period, revision, refresh: () => setRevision(value => value + 1), notify };
+  return <div className="workspace">
+    <header className="workspace-header">
+      <div className="workspace-brand"><Brand/><span className="workspace-divider"/><span className="organization">{user.organization || 'Platform administration'}</span></div>
+      <div className="profile"><span className="avatar">{initials(user.name)}</span><div><strong>{user.name}</strong>
+        <small>{({ admin: 'Landlord', manager: 'Property manager', resident: 'Resident', platform: 'Platform owner' })[user.role]}</small></div>
+        <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => {
+          logout(); void api('/logout', token, { method: 'POST' }).catch(() => {});
+        }}><LogOut size={18}/></button>
+      </div>
+    </header>
+    <main className="workspace-main">
+      <div className="page-heading">
+        <div><p className="eyebrow"><span className="small-rule"/> {platform ? 'Platform' : user.organization}</p>
+          <h1>{platform ? 'Workspace directory' : resident ? 'Your rent ledger' : 'Property ledger'}</h1></div>
+        {!platform && <label className="month-picker"><CalendarDays size={18} aria-hidden/><span className="sr-only">Billing month</span>
+          <input type="month" value={period} min="2000-01" max={resident ? monthNow() : '2099-12'} onChange={event => {
+            if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(event.target.value) && (!resident || event.target.value <= monthNow())) setPeriod(event.target.value);
+          }}/></label>}
+      </div>
+      {!resident && !platform && <nav className="divider-tabs" aria-label="Workspace navigation">
+        {tabs.filter(item => user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit')).map(item =>
+          <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => changeTab(item.id)}>
+            <item.icon size={17} aria-hidden/>{item.label}
+          </button>)}
+      </nav>}
+      <div className={'book-shell' + ((resident || platform) ? ' plain' : '')}>
+        <div className="page-turn" key={tab}>
+          {tab === 'ledger' && <Ledgers {...props} setMonth={setPeriod}/>}
+          {tab === 'billing' && <Billing {...props}/>}
+          {tab === 'properties' && <Properties {...props}/>}
+          {tab === 'accounts' && <Accounts {...props}/>}
+          {tab === 'audit' && <AuditLog {...props}/>}
+        </div>
+      </div>
+      <footer className="workspace-footer"><span>Hisaab Kitaab <span lang="ur" dir="rtl">حساب کتاب</span></span>{!platform && <span>{monthLabel(period)} · PKR</span>}</footer>
+    </main>
+    {toast && <div className="toast" role="status"><Check size={17}/>{toast}</div>}
+  </div>;
+}
+
+function App() {
+  const [session, setSession] = useState<Session>();
+  const [message, setMessage] = useState<string>();
+  return session ? <Workspace session={session} logout={notice => { setSession(undefined); setMessage(notice); }}/>
+    : <AuthScreen onSignIn={setSession} message={message}/>;
+}
+
+createRoot(document.getElementById('root')!).render(<App/>);

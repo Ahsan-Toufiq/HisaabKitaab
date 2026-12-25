@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import express from 'express';
+import { createHkApi } from '../src/app.js';
+import { invite } from '../src/auth.js';
+import { createPool, transaction } from '../src/db.js';
+
+const databaseUrl = process.env.HK_TEST_DATABASE_URL;
+const origin = 'https://ledger.example.test';
+const password = 'A long test account password';
+const month = '2025-02';
+
+test('HK API isolates workspaces and roles and regenerates current PDFs', { skip: !databaseUrl }, async t => {
+  assert.equal(new URL(databaseUrl).pathname, '/hisaab_test', 'Use a dedicated hisaab_test database.');
+  const pool = createPool(databaseUrl);
+  const hk = createHkApi({ databaseUrl, origins: [origin] });
+  const app = express();
+  app.get('/api/host', (_req, res) => res.json({ host: true }));
+  app.use('/api/hk', hk.router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => { server.close(); await Promise.all([hk.close(), pool.end()]); });
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const suffix = randomUUID().slice(0, 8);
+  const adminLogin = 'landlord-' + suffix;
+  const platformLogin = 'platform-' + suffix;
+
+  async function request(path, { token, method = 'GET', body, status = 200, key, allowedOrigin = origin } = {}) {
+    const headers = { Origin: allowedOrigin };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (key) headers['Idempotency-Key'] = key;
+    const response = await fetch(base + '/api/hk' + path, { method, headers, body: JSON.stringify(body) });
+    if (response.headers.get('content-type')?.startsWith('application/pdf')) {
+      assert.equal(response.status, status);
+      const pdf = Buffer.from(await response.arrayBuffer());
+      assert.match(pdf.subarray(0, 10).toString(), /^%PDF-/);
+      assert.ok(pdf.length > 3000);
+      return pdf;
+    }
+    const data = await response.json().catch(() => undefined);
+    assert.equal(response.status, status, method + ' ' + path + ': ' + JSON.stringify(data));
+    return data;
+  }
+  const post = (path, token, body, status = 201, key) => request(path, { token, method: 'POST', body, status, key });
+  const activate = code => post('/activate', undefined, { code, password }, 204);
+  const login = async (workspace, account) => (await post('/login', undefined, { workspace, login: account, password }, 200)).token;
+
+  assert.deepEqual(await (await fetch(base + '/api/host')).json(), { host: true });
+  assert.equal((await fetch(base + '/api/hk/health', { headers: { Origin: origin } })).headers.get('access-control-allow-origin'), origin);
+  await request('/health', { allowedOrigin: 'https://elsewhere.example.test', status: 403 });
+  await request('/leases', { status: 401 });
+  await assert.rejects(pool.query('CREATE TABLE hisaab_kitaab.should_fail(id int)'), { code: '42501' });
+  await assert.rejects(pool.query('SELECT * FROM public.host_sentinel'), { code: '42501' });
+  await assert.rejects(pool.query('DELETE FROM hisaab_kitaab.audit_events'), { code: '42501' });
+
+  const code = await transaction(pool, async db => {
+    const { rows } = await db.query(`INSERT INTO hisaab_kitaab.users(name,login,role)
+      VALUES ('Platform tester',$1,'platform') RETURNING id`, [platformLogin]);
+    return invite(db, rows[0].id);
+  });
+  await activate(code);
+  await post('/activate', undefined, { code, password }, 400);
+  const platform = await login('', platformLogin);
+  const workspace = 'estate-' + suffix;
+  const otherWorkspace = 'other-' + suffix;
+  const first = await post('/organizations', platform, { name: 'Estate ' + suffix, slug: workspace, adminName: 'Landlord', login: adminLogin });
+  await post('/organizations', platform, { name: 'Duplicate', slug: workspace, adminName: 'Landlord', login: adminLogin }, 409);
+  const other = await post('/organizations', platform, { name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: adminLogin });
+  await activate(first.code);
+  await activate(other.code);
+  const admin = await login(workspace, adminLogin);
+  const outsider = await login(otherWorkspace, adminLogin);
+  await request('/organizations', { token: admin, status: 403 });
+  await request('/leases', { token: platform, status: 403 });
+  const property = await post('/properties', admin, { name: 'North Court', address: 'Main Street' });
+  const path = '/properties/' + property.id + '/units';
+  const a = await post(path, admin, { label: 'A' });
+  const b = await post(path, admin, { label: 'B' });
+  await post(path, outsider, { label: 'Stray' }, 404);
+  const makeLease = (unit, resident) => ({ unitId: unit.id, propertyId: property.id, resident, start: '2025-01', amount: 100000 });
+  const alice = await post('/leases', admin, makeLease(a, 'Alice'));
+  const bob = await post('/leases', admin, makeLease(b, 'Bob'));
+  await post('/leases', admin, makeLease(a, 'Duplicate'), 409);
+  const prefix = '/leases/' + alice.id;
+  await request(prefix + '/ledger?month=' + month, { token: outsider, status: 404 });
+  await request('/leases?sort=invalid', { token: outsider }).then(page => assert.equal(page.rows.length, 0));
+
+  const resident = await post('/users', admin, { role: 'resident', login: 'alice', name: 'Alice', leaseId: alice.id });
+  const manager = await post('/users', admin, { role: 'manager', login: 'staff', name: 'Staff', permissions: ['billing'] });
+  await activate(resident.code);
+  await activate(manager.code);
+  const aliceToken = await login(workspace, 'alice');
+  const staff = await login(workspace, 'staff');
+  await request('/leases', { token: aliceToken, status: 403 });
+  await request('/leases/' + bob.id + '/ledger?month=' + month, { token: aliceToken, status: 404 });
+  await request('/leases/' + bob.id + '/invoice?month=' + month, { token: aliceToken, status: 404 });
+
+  const newRule = { propertyId: property.id, title: 'Electricity', kind: 'variable', start: '2025-02',
+    interval: 3, split: 'percentage', targets: [{ unitId: a.id, weight: 6250 }, { unitId: b.id, weight: 3750 }] };
+  await post('/charges', admin, { ...newRule, targets: [{ unitId: a.id, weight: 6250 }] }, 422);
+  const rule = await post('/charges', admin, newRule);
+  const entry = '/charges/' + rule.id + '/entry';
+  const invoice = prefix + '/invoice?month=' + month;
+  const ledger = prefix + '/ledger?month=' + month;
+  assert.equal((await request('/charges?mode=variable&month=' + month, { token: staff })).rows[0].id, rule.id);
+  await request(invoice, { token: admin, status: 409 });
+  await request(entry, { token: staff, method: 'PUT', body: { month: '2025-03', amount: 10001 }, status: 422 });
+  await request(entry, { token: staff, method: 'PUT', body: { month, amount: 10001, reading: '314' }, status: 204 });
+  await request(invoice, { token: staff, status: 403 });
+  let data = await request(ledger, { token: aliceToken });
+  assert.equal(data.current.opening, -100000);
+  assert.equal(data.current.charges, 106251);
+  assert.equal(data.current.balance, -206251);
+  const firstPdf = await request(invoice, { token: aliceToken });
+
+  const expense = { month, items: [{ title: 'Repair', amount: 1000 }, { title: 'Supplies', amount: 500 }] };
+  const retryKey = randomUUID();
+  const [saved, retried] = await Promise.all([
+    post(prefix + '/expenses', staff, expense, 201, retryKey), post(prefix + '/expenses', staff, expense, 201, retryKey),
+  ]);
+  assert.deepEqual(saved, retried);
+  await post(prefix + '/expenses', staff, { ...expense, items: expense.items.slice(1) }, 409, retryKey);
+  const secondPdf = await request(invoice, { token: aliceToken });
+  assert.notDeepEqual(firstPdf, secondPdf);
+  data = await request(ledger, { token: aliceToken });
+  assert.equal(data.current.charges, 107751);
+
+  const payment = { month, amount: 225000, receivedOn: '2025-02-05', note: 'Transfer' };
+  await post(prefix + '/payment', staff, payment, 403, randomUUID());
+  await post(prefix + '/payment', admin, { ...payment, amount: -1 }, 422, randomUUID());
+  await post(prefix + '/payment', admin, payment, 201, randomUUID());
+  await post(prefix + '/adjustment', admin, { month, amount: 2751, note: 'Credit correction' }, 201, randomUUID());
+  data = await request(ledger, { token: aliceToken });
+  assert.equal(data.current.balance, 20000);
+  data = await request(prefix + '/ledger?month=2025-03', { token: admin });
+  assert.equal(data.current.opening, 20000);
+  assert.equal(data.current.balance, -80000);
+  const audit = await request('/audit', { token: admin });
+  assert.equal(audit.rows.filter(event => event.action === 'expenses.added').length, 1);
+  assert.ok(audit.rows.some(event => event.action === 'ledger.adjustment'));
+
+  await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
+  await request('/me', { token: aliceToken, status: 401 });
+  await request('/me', { token: outsider });
+});

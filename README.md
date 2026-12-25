@@ -1,0 +1,47 @@
+# Hisaab Kitaab · حساب کتاب
+
+A property ledger for rent, utilities, payments, and resident statements. The SPA lives in `frontend/`. The backend package in `backend/` can run locally or mount under `/api/hk` inside an existing Node service.
+
+## Run locally
+
+Use Node 22 or 24 and PostgreSQL 15 or newer. Create a dedicated development database and roles for the schema owner and `hk_runtime`. Copy `.env.example` to `.env` and set both connection URLs. If the migration role cannot create schemas, have a database administrator create `hisaab_kitaab` with that role as owner.
+
+```sh
+npm ci
+npm run migrate
+psql "$HK_MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/sql/runtime-grants.sql
+HK_PLATFORM_NAME='Your name' HK_PLATFORM_LOGIN='your-login' npm run bootstrap
+npm run api
+```
+
+In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173`. Enter the platform activation code in **Activate account**, then choose **Platform administrator sign-in**. Set up the first organization and share its slug, username, and one-time code privately with the landlord. Each organization has independent login identifiers.
+
+## Billing behavior
+
+- Periods are calendar months in Pakistan Standard Time. The ledger records PKR in integer paisa and supports leases with inclusive first and last billed months.
+- Base rent changes take effect in the specified month. Fixed charges recur at a configurable interval. Variable charges require an amount or an explicit zero for each scheduled period.
+- A shared rule distributes one total among its selected units or current leases. Custom weights must total 100%. Equal and weighted shares use largest-remainder rounding, so they sum to the original bill. A vacant unit or ended tenant's share stays with the property.
+- Bills are calculated on demand from a consistent database snapshot. A revised amount or late expense can change prior statements and opening balances. PDF export pauses while a current or earlier variable charge is outstanding. Downloaded copies remain dated statements of the data at export.
+- A negative balance denotes arrears and a positive balance denotes credit. Payments and signed adjustments are recorded separately. Positive adjustments reduce dues, and both the actor and reason appear in the audit log. Use a signed adjustment to correct a posted movement.
+- Managers can view workspace ledgers. The landlord controls their permissions to enter expenses, record payments, and export statements. Residents see only their assigned lease. Authentication uses time-limited bearer sessions held in browser memory. A reload requires sign-in.
+
+## Render deployment
+
+`render.yaml` defines the static frontend. Set `VITE_HK_API_BASE` to the public, HTTPS backend origin with the `/api/hk` suffix at build time. The custom domain can be added to the static service when DNS is available. Add that exact HTTPS origin to `HK_FRONTEND_ORIGINS` before sending users to it.
+
+For a co-hosted API, package `backend/` with `npm pack --workspace backend` and pin the release in the host's lockfile. Import `createHkListener` from `@hisaab-kitaab/backend/listener`. Route only `/api/hk` and its descendants to that listener, ahead of host CORS, cookie and body parsing. Close the listener with the host process. Keep the host's normal migrations and health check independent.
+
+Use a separate credential for each HK database role. The migration owner owns only the HK schema. Grant the runtime role the permissions in `backend/sql/runtime-grants.sql`, then verify that it lacks schema DDL and access to host tables. Set only `HK_DATABASE_URL`, `HK_FRONTEND_ORIGINS`, `HK_POOL_SIZE`, and the verified `HK_TRUST_PROXY_HOPS` value on the host. Dani's adapter also expects `HK_ENABLED=true`. Keep the migration URL outside the web service. TLS settings depend on the PostgreSQL connection endpoint. [Render Postgres connection guide](https://render.com/docs/postgresql-creating-connecting)
+
+Verify the host home page and health endpoint alongside HK health, CORS preflight, sign-in, cross-organization access, and PDF download. Watch host memory and connection counts after enabling HK. Co-hosting shares the deployed process and PostgreSQL instance.
+
+## Verification
+
+```sh
+npm run build
+npm test
+HK_TEST_DATABASE_URL="$HK_DATABASE_URL" npm test
+npm audit --omit=dev
+```
+
+The integration suite requires a disposable database named `hisaab_test`, both migrations, restricted runtime grants, and an owner-created `public.host_sentinel` table with no grant to the runtime role. The suite creates isolated test workspaces and checks that the runtime role cannot read the sentinel. Do not point it at production.

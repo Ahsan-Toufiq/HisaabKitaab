@@ -1,0 +1,98 @@
+import { randomBytes, createHash } from 'node:crypto';
+import { hash, verify } from '@node-rs/argon2';
+import { z } from 'zod';
+import { HttpError } from './errors.js';
+import { transaction } from './db.js';
+import { login, password, slug } from './validation.js';
+
+export const digest = value => createHash('sha256').update(value).digest('hex');
+const secret = () => randomBytes(32).toString('base64url');
+export const hashPassword = password => hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1 });
+let dummyHash;
+const credential = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const activeUser = 'u.active AND (u.org_id IS NULL OR o.active)';
+const userColumns = 'u.id, u.name, u.login, u.org_id, u.lease_id, u.role, u.permissions, o.name AS organization';
+
+export async function invite(db, userId) {
+  const code = secret();
+  await db.query('DELETE FROM hisaab_kitaab.invitations WHERE user_id=$1', [userId]);
+  await db.query(`INSERT INTO hisaab_kitaab.invitations(digest,user_id,expires_at)
+    VALUES ($1,$2,now()+interval '48 hours')`, [digest(code), userId]);
+  return code;
+}
+
+async function limit(pool, key, max) {
+  const result = await pool.query(`INSERT INTO hisaab_kitaab.rate_limits(bucket,hits,expires_at)
+    VALUES ($1,1,now()+interval '15 minutes')
+    ON CONFLICT (bucket) DO UPDATE SET
+      hits=CASE WHEN rate_limits.expires_at<=now() THEN 1 ELSE least(rate_limits.hits+1,100000) END,
+      expires_at=CASE WHEN rate_limits.expires_at<=now() THEN excluded.expires_at ELSE rate_limits.expires_at END
+    RETURNING hits`, [digest(key)]);
+  if (result.rows[0].hits > max) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.');
+}
+
+export function registerAuth(router, pool, clientAddress) {
+  router.post('/login', async (req, res) => {
+    const body = z.object({ workspace: z.union([slug, z.literal('')]), login, password: z.string().min(1).max(128) }).parse(req.body);
+    await limit(pool, 'login-ip:' + clientAddress(req), 30);
+    await limit(pool, 'login-user:' + body.workspace + ':' + body.login, 8);
+    const result = await pool.query(`SELECT ${userColumns}, u.password_hash FROM hisaab_kitaab.users u
+      LEFT JOIN hisaab_kitaab.organizations o ON o.id=u.org_id
+      WHERE coalesce(o.slug,'')=$1 AND u.login=$2 AND ${activeUser}`, [body.workspace, body.login]);
+    const user = result.rows[0];
+    const valid = await verify(user?.password_hash ?? await (dummyHash ??= hashPassword(secret())), body.password);
+    if (!user?.password_hash || !valid) throw new HttpError(401, 'The workspace or sign-in details are incorrect.');
+    const token = secret();
+    const inserted = await pool.query(`INSERT INTO hisaab_kitaab.sessions(digest,user_id,expires_at)
+      SELECT $1,id,now()+interval '8 hours' FROM hisaab_kitaab.users WHERE id=$2 AND password_hash=$3`,
+    [digest(token), user.id, user.password_hash]);
+    if (!inserted.rowCount) throw new HttpError(401, 'Sign-in details changed. Try again.');
+    const { password_hash: _hash, ...profile } = user;
+    res.json({ user: profile, token });
+  });
+
+  router.post('/activate', async (req, res) => {
+    const body = z.object({ code: credential, password }).parse(req.body);
+    await limit(pool, 'activate-ip:' + clientAddress(req), 12);
+    const key = digest(body.code);
+    const exists = await pool.query('SELECT 1 FROM hisaab_kitaab.invitations WHERE digest=$1 AND expires_at>now()', [key]);
+    if (!exists.rowCount) throw new HttpError(400, 'This invitation has expired or already been used.');
+    const hashed = await hashPassword(body.password);
+    await transaction(pool, async db => {
+      const candidate = await db.query('SELECT user_id FROM hisaab_kitaab.invitations WHERE digest=$1', [key]);
+      if (candidate.rowCount) await db.query('SELECT id FROM hisaab_kitaab.users WHERE id=$1 FOR UPDATE', [candidate.rows[0].user_id]);
+      const found = await db.query(`DELETE FROM hisaab_kitaab.invitations
+        WHERE digest=$1 AND expires_at>now() RETURNING user_id`, [key]);
+      if (!found.rowCount) throw new HttpError(400, 'This invitation has expired or already been used.');
+      await db.query('UPDATE hisaab_kitaab.users SET password_hash=$1 WHERE id=$2', [hashed, found.rows[0].user_id]);
+      await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [found.rows[0].user_id]);
+    });
+    res.status(204).end();
+  });
+
+  router.use(async (req, _res, next) => {
+    const parsed = credential.safeParse(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]);
+    if (!parsed.success) throw new HttpError(401, 'Sign in to continue.');
+    req.session = digest(parsed.data);
+    const result = await pool.query(`SELECT ${userColumns} FROM hisaab_kitaab.sessions s
+      JOIN hisaab_kitaab.users u ON u.id=s.user_id
+      LEFT JOIN hisaab_kitaab.organizations o ON o.id=u.org_id
+      WHERE s.digest=$1 AND s.expires_at>now() AND ${activeUser}`, [req.session]);
+    if (!result.rowCount) throw new HttpError(401, 'Your session has ended. Sign in again.');
+    req.user = result.rows[0];
+    next();
+  });
+  router.get('/me', (req, res) => res.json(req.user));
+  router.post('/logout', async (req, res) => {
+    await pool.query('DELETE FROM hisaab_kitaab.sessions WHERE digest=$1', [req.session]);
+    res.status(204).end();
+  });
+}
+
+export function requireAccess(user, ability) {
+  if (ability === 'platform' && user.role === 'platform') return;
+  if (user.role === 'admin' && ability !== 'platform') return;
+  if (user.role === 'manager' && (ability === 'read' || user.permissions.includes(ability))) return;
+  if (user.role === 'resident' && ability === 'resident') return;
+  throw new HttpError(403, 'Your account does not have access to this action.');
+}

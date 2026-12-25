@@ -1,0 +1,9 @@
+-- Run as schema owner after creating hk_runtime. Deliberately grants no schema DDL.
+GRANT USAGE ON SCHEMA hisaab_kitaab TO hk_runtime;
+GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA hisaab_kitaab TO hk_runtime;
+REVOKE INSERT ON hisaab_kitaab.schema_migrations FROM hk_runtime;
+GRANT UPDATE ON hisaab_kitaab.organizations, hisaab_kitaab.leases, hisaab_kitaab.users,
+  hisaab_kitaab.charge_rules, hisaab_kitaab.variable_entries, hisaab_kitaab.rate_limits TO hk_runtime;
+GRANT DELETE ON hisaab_kitaab.sessions, hisaab_kitaab.invitations,
+  hisaab_kitaab.rate_limits TO hk_runtime;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA hisaab_kitaab TO hk_runtime;

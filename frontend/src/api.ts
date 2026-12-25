@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+
+export type Ability = 'billing' | 'payments' | 'invoices';
+export type User = {
+  id: string; name: string; login: string; role: 'platform' | 'admin' | 'manager' | 'resident';
+  org_id: string | null; lease_id: string | null; organization: string | null; permissions: Ability[];
+};
+export type Session = { user: User; token: string };
+export type Page<T> = { rows: T[]; more: boolean };
+export type Lease = { id: string; unit_id: string; resident: string; label: string; property: string; start_month: string; end_month: string | null };
+export type Property = { id: string; name: string; address: string };
+export type Unit = { id: string; label: string };
+export type Charge = {
+  id: string; title: string; kind: 'fixed' | 'variable'; property: string; amount: string | null;
+  entered: string | null; reading: string | null; interval_months: number;
+  start_month: string; end_month: string | null; target_count: number;
+};
+export type Statement = {
+  month: string; opening: number; charges: number; paid: number; adjustments: number; balance: number;
+  status: 'draft' | 'credit' | 'settled' | 'partial' | 'carried' | 'due'; earlierMissing: number;
+  items: { title: string; kind: string; amount: number }[];
+  missing: string[];
+  activity: { kind: 'payment' | 'adjustment'; amount: number; note: string; received_on: string | null; created_at: string }[];
+};
+export type Ledger = {
+  lease: Lease & { address: string; organization: string };
+  current: Statement;
+  history: Omit<Statement, 'items' | 'missing' | 'activity'>[];
+};
+export type Organization = { id: string; name: string; slug: string; active: boolean };
+export type Staff = Pick<User, 'id' | 'name' | 'login' | 'role' | 'permissions'> & { active: boolean };
+export type Audit = { id: string; actor: string; action: string; created_at: string; details: Record<string, unknown> };
+
+const base = (import.meta.env.VITE_HK_API_BASE || '/api/hk').replace(/\/$/, '');
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request(path: string, token?: string, options: RequestInit = {}) {
+  const headers = new Headers(options.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  if (options.body) headers.set('Content-Type', 'application/json');
+  let response: Response;
+  try {
+    response = await fetch(base + path, { ...options, headers, credentials: 'omit', cache: 'no-store' });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'Cannot reach the ledger. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    const details = await response.json().catch(() => null);
+    throw new ApiError(response.status, details?.error ?? 'The ledger could not complete that request.');
+  }
+  return response;
+}
+
+export async function api<T>(path: string, token?: string, options?: RequestInit): Promise<T> {
+  const response = await request(path, token, options);
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+export async function save<T>(path: string, token: string, method: string, body: unknown, key?: string) {
+  return api<T>(path, token, {
+    method, body: JSON.stringify(body), headers: key ? { 'Idempotency-Key': key } : undefined,
+  });
+}
+export async function download(path: string, token: string, name: string) {
+  const url = URL.createObjectURL(await (await request(path, token)).blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function useResource<T>(path: string | null, token: string, revision = 0) {
+  const [result, setResult] = useState<{ key: string; data?: T; error?: ApiError }>();
+  const key = JSON.stringify([path, token, revision]);
+  useEffect(() => {
+    if (!path) return;
+    const control = new AbortController();
+    api<T>(path, token, { signal: control.signal }).then(
+      data => { if (!control.signal.aborted) setResult({ key, data }); },
+      error => { if (!control.signal.aborted) setResult({ key, error }); },
+    );
+    return () => control.abort();
+  }, [path, token, key]);
+  return { data: result?.key === key ? result.data : undefined, error: result?.key === key ? result.error : undefined,
+    loading: Boolean(path && result?.key !== key) };
+}
+
+export const can = (user: User, ability: Ability) => user.role === 'admin' || user.permissions.includes(ability);
+export const money = (value: number | string) =>
+  new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) / 100);
+export const monthNow = () => new Intl.DateTimeFormat('sv-SE',
+  { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit' }).format(new Date());
+export const today = () => new Intl.DateTimeFormat('sv-SE',
+  { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+export const monthLabel = (period: string) => new Intl.DateTimeFormat('en', {
+  month: 'long', year: 'numeric', timeZone: 'UTC',
+}).format(new Date(period.slice(0, 7) + '-01T00:00:00Z'));
+export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();

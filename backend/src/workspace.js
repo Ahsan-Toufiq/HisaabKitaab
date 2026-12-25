@@ -1,0 +1,297 @@
+import { z } from 'zod';
+import { digest, invite, requireAccess } from './auth.js';
+import { isScheduled } from './billing.js';
+import { transaction } from './db.js';
+import { HttpError, required } from './errors.js';
+import { billingMonth, cents, date, login, month, name, note, paging, permissions, uuid } from './validation.js';
+
+function mutation(router, pool, method, path, access, schema, run, { replay = false } = {}) {
+  router[method](path, async (req, res) => {
+    requireAccess(req.user, access);
+    const body = schema.parse(req.body);
+    const id = req.params.id ? uuid.parse(req.params.id) : undefined;
+    const org = req.user.org_id;
+    const key = replay ? uuid.parse(req.get('idempotency-key')) : null;
+    const fingerprint = key ? digest(JSON.stringify([method, path, id, body])) : null;
+    const result = await transaction(pool, async db => {
+      required(await db.query('SELECT id FROM hisaab_kitaab.organizations WHERE id=$1 AND active FOR UPDATE', [org]));
+      const current = required(await db.query('SELECT role,permissions FROM hisaab_kitaab.users WHERE id=$1 AND active', [req.user.id]));
+      requireAccess(current, access);
+      if (key) {
+        const previous = await db.query(`SELECT fingerprint,response FROM hisaab_kitaab.write_requests
+          WHERE actor_id=$1 AND key=$2`, [req.user.id, key]);
+        if (previous.rowCount) {
+          if (previous.rows[0].fingerprint !== fingerprint) throw new HttpError(409, 'This submission key is already in use.');
+          return previous.rows[0].response;
+        }
+      }
+      const { event, details, response } = await run(db, org, body, id);
+      await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
+        VALUES ($1,$2,$3,$4)`, [org, req.user.id, event, details]);
+      if (key) await db.query(`INSERT INTO hisaab_kitaab.write_requests(actor_id,key,fingerprint,response)
+        VALUES ($1,$2,$3,$4)`, [req.user.id, key, fingerprint, response]);
+      return response;
+    });
+    if (result) res.status(method === 'post' ? 201 : 200).json(result);
+    else res.status(204).end();
+  });
+}
+
+const leaseFields = z.object({ unitId: uuid, propertyId: uuid, resident: name, start: month, end: month.optional(), amount: cents });
+const chargeFields = z.object({
+  propertyId: uuid, title: name, kind: z.enum(['fixed', 'variable']), amount: cents.optional(),
+  interval: z.number().int().min(1).max(60), start: month, end: month.optional(),
+  split: z.enum(['equal', 'percentage']),
+  targets: z.array(z.object({ unitId: uuid, leaseId: uuid.optional(), weight: z.number().int().min(1).max(10000) })).min(1).max(200),
+}).superRefine((body, ctx) => {
+  if ((body.kind === 'fixed') !== (body.amount !== undefined)) ctx.addIssue({ code: 'custom', message: 'A fixed rule needs an amount.' });
+  const distinct = new Set(body.targets.map(row => row.unitId));
+  if (distinct.size !== body.targets.length) ctx.addIssue({ code: 'custom', message: 'Each unit can appear once.' });
+  if (body.split === 'percentage' && body.targets.reduce((sum, row) => sum + row.weight, 0) !== 10000) {
+    ctx.addIssue({ code: 'custom', message: 'Custom percentages must add up to 100%.' });
+  }
+});
+
+function checkEnd(start, end) {
+  if (end && end < start) throw new HttpError(422, 'The end month must be on or after the start month.');
+}
+
+function created(event, row, details = {}) {
+  return { event, details: { id: row.id, ...details }, response: row };
+}
+
+async function leasePeriod(db, org, lease, period, allowAfterEnd = false) {
+  const row = required(await db.query(`SELECT start_month::text,end_month::text FROM hisaab_kitaab.leases
+    WHERE org_id=$1 AND id=$2`, [org, lease]));
+  if (period < row.start_month || (!allowAfterEnd && row.end_month && period > row.end_month)) {
+    throw new HttpError(422, 'Choose a month within the lease.');
+  }
+  return row;
+}
+
+export function registerWorkspace(router, pool) {
+  router.get('/leases', async (req, res) => {
+    requireAccess(req.user, 'read');
+    const { page, q } = paging.parse(req.query);
+    const property = uuid.optional().parse(req.query.property);
+    const result = await pool.query(`SELECT l.id,l.resident,l.unit_id,l.start_month::text,l.end_month::text,u.label,p.name AS property
+      FROM hisaab_kitaab.leases l
+      JOIN hisaab_kitaab.units u ON (u.org_id,u.property_id,u.id)=(l.org_id,l.property_id,l.unit_id)
+      JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(l.org_id,l.property_id)
+      WHERE l.org_id=$1 AND ($4::uuid IS NULL OR l.property_id=$4) AND ($2='' OR strpos(lower(l.resident||' '||u.label||' '||p.name),lower($2))>0)
+      ORDER BY l.resident,l.id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25, property ?? null]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+
+  router.get('/properties', async (req, res) => {
+    requireAccess(req.user, 'read');
+    const { page, q } = paging.parse(req.query);
+    const result = await pool.query(`SELECT id,name,address FROM hisaab_kitaab.properties
+      WHERE org_id=$1 AND ($2='' OR strpos(lower(name),lower($2))>0)
+      ORDER BY name,id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+  router.get('/properties/:id/units', async (req, res) => {
+    requireAccess(req.user, 'read');
+    const id = uuid.parse(req.params.id);
+    const { page, q } = paging.parse(req.query);
+    const result = await pool.query(`SELECT id,label FROM hisaab_kitaab.units WHERE org_id=$1 AND property_id=$2
+      AND ($3='' OR strpos(lower(label),lower($3))>0) ORDER BY label,id LIMIT 201 OFFSET $4`,
+    [req.user.org_id, id, q, (page - 1) * 200]);
+    res.json({ rows: result.rows.slice(0, 200), more: result.rowCount > 200 });
+  });
+
+  mutation(router, pool, 'post', '/properties', 'admin', z.object({ name, address: note }), async (db, org, body) =>
+    created('property.created', required(await db.query(`INSERT INTO hisaab_kitaab.properties(org_id,name,address)
+      VALUES ($1,$2,$3) RETURNING id`, [org, body.name, body.address]))));
+
+  mutation(router, pool, 'post', '/properties/:id/units', 'admin', z.object({ label: name }), async (db, org, body, property) => {
+    required(await db.query('SELECT id FROM hisaab_kitaab.properties WHERE org_id=$1 AND id=$2', [org, property]));
+    return created('unit.created', required(await db.query(`INSERT INTO hisaab_kitaab.units(org_id,property_id,label)
+      VALUES ($1,$2,$3) RETURNING id`, [org, property, body.label])), { property });
+  });
+
+  mutation(router, pool, 'post', '/leases', 'admin', leaseFields, async (db, org, body) => {
+    checkEnd(body.start, body.end);
+    const start = billingMonth(body.start);
+    const end = body.end ? billingMonth(body.end) : null;
+    required(await db.query('SELECT id FROM hisaab_kitaab.units WHERE org_id=$1 AND property_id=$2 AND id=$3',
+      [org, body.propertyId, body.unitId]));
+    const overlap = await db.query(`SELECT 1 FROM hisaab_kitaab.leases WHERE org_id=$1 AND property_id=$2 AND unit_id=$3
+      AND (end_month IS NULL OR end_month >= $4) AND ($5::date IS NULL OR start_month <= $5)`,
+    [org, body.propertyId, body.unitId, start, end]);
+    if (overlap.rowCount) throw new HttpError(409, 'This unit already has a lease during that period.');
+    const row = required(await db.query(`INSERT INTO hisaab_kitaab.leases(org_id,property_id,unit_id,resident,start_month,end_month)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [org, body.propertyId, body.unitId, body.resident, start, end]));
+    await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
+      VALUES ($1,$2,$3,$4)`, [org, row.id, start, body.amount]);
+    return created('lease.created', row, body);
+  });
+
+  mutation(router, pool, 'post', '/leases/:id/rent', 'admin', z.object({ month, amount: cents }), async (db, org, body, id) => {
+    const period = billingMonth(body.month);
+    await leasePeriod(db, org, id, period);
+    await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
+      VALUES ($1,$2,$3,$4)`, [org, id, period, body.amount]);
+    return { event: 'rent.scheduled', details: { id, ...body } };
+  });
+
+  mutation(router, pool, 'patch', '/leases/:id', 'admin', z.object({ end: month }), async (db, org, body, id) => {
+    const end = billingMonth(body.end);
+    await leasePeriod(db, org, id, end);
+    const future = await db.query(`SELECT 1 FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2 AND month>$3
+      UNION ALL SELECT 1 FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2 AND effective_month>$3 LIMIT 1`, [org, id, end]);
+    if (future.rowCount) throw new HttpError(409, 'Rent changes or expenses exist after the requested end month.');
+    await db.query('UPDATE hisaab_kitaab.leases SET end_month=$3 WHERE org_id=$1 AND id=$2', [org, id, end]);
+    return { event: 'lease.ended', details: { id, end } };
+  });
+
+  router.get('/charges', async (req, res) => {
+    requireAccess(req.user, 'read');
+    const period = month.parse(req.query.month);
+    const { page } = paging.parse(req.query);
+    const mode = z.enum(['variable', 'rules']).default('rules').parse(req.query.mode);
+    const result = await pool.query(`SELECT r.id,r.title,r.kind,r.amount,r.interval_months,r.start_month::text,r.end_month::text,
+      p.name AS property,e.amount AS entered,e.reading,
+      (SELECT count(*)::int FROM hisaab_kitaab.rule_targets t WHERE
+        (t.org_id,t.property_id,t.rule_id)=(r.org_id,r.property_id,r.id)) AS target_count
+      FROM hisaab_kitaab.charge_rules r JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(r.org_id,r.property_id)
+      LEFT JOIN hisaab_kitaab.variable_entries e ON (e.org_id,e.property_id,e.rule_id,e.month)=(r.org_id,r.property_id,r.id,$2::date)
+      WHERE r.org_id=$1 AND ($3='rules' OR (
+        r.kind='variable' AND r.start_month<=$2 AND (r.end_month IS NULL OR r.end_month>=$2)
+        AND mod((extract(year FROM $2::date)-extract(year FROM r.start_month))*12
+          +extract(month FROM $2::date)-extract(month FROM r.start_month), r.interval_months)=0))
+      ORDER BY p.name,r.title,r.id LIMIT 26 OFFSET $4`, [req.user.org_id, billingMonth(period), mode, (page - 1) * 25]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+
+  mutation(router, pool, 'post', '/charges', 'admin', chargeFields, async (db, org, body) => {
+    checkEnd(body.start, body.end);
+    const ids = body.targets.map(target => target.unitId);
+    const units = await db.query('SELECT id FROM hisaab_kitaab.units WHERE org_id=$1 AND property_id=$2 AND id=ANY($3::uuid[])',
+      [org, body.propertyId, ids]);
+    if (units.rowCount !== ids.length) throw new HttpError(422, 'All selected units must belong to this property.');
+    const leaseTargets = body.targets.filter(target => target.leaseId);
+    if (leaseTargets.length) {
+      const leases = await db.query(`SELECT id,unit_id,start_month::text,end_month::text FROM hisaab_kitaab.leases
+        WHERE org_id=$1 AND property_id=$2 AND id=ANY($3::uuid[])`, [org, body.propertyId, leaseTargets.map(target => target.leaseId)]);
+      const selected = new Map(leases.rows.map(lease => [lease.id, lease]));
+      for (const target of leaseTargets) {
+        const lease = selected.get(target.leaseId);
+        if (!lease || lease.unit_id !== target.unitId) throw new HttpError(422, 'Each selected tenant must occupy the selected unit.');
+        if (lease.start_month.slice(0, 7) > body.start || (lease.end_month && lease.end_month.slice(0, 7) < body.start)) {
+          throw new HttpError(422, 'Selected tenants must have an active lease in the first billed month.');
+        }
+      }
+    }
+    const row = required(await db.query(`INSERT INTO hisaab_kitaab.charge_rules
+      (org_id,property_id,title,kind,amount,interval_months,start_month,end_month) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [org, body.propertyId, body.title, body.kind, body.amount ?? null, body.interval, billingMonth(body.start),
+      body.end ? billingMonth(body.end) : null]));
+    const weights = body.targets.map(target => body.split === 'equal' ? 1 : target.weight);
+    await db.query(`INSERT INTO hisaab_kitaab.rule_targets(org_id,property_id,rule_id,unit_id,weight,lease_id)
+      SELECT $1,$2,$3,unit_id,weight,lease_id FROM unnest($4::uuid[],$5::integer[],$6::uuid[]) AS target(unit_id,weight,lease_id)`,
+    [org, body.propertyId, row.id, ids, weights, body.targets.map(target => target.leaseId ?? null)]);
+    return created('charge.created', row, body);
+  });
+
+  mutation(router, pool, 'patch', '/charges/:id', 'admin', z.object({ end: month }), async (db, org, body, id) => {
+    const row = required(await db.query('SELECT start_month::text,end_month::text FROM hisaab_kitaab.charge_rules WHERE org_id=$1 AND id=$2', [org, id]));
+    const end = billingMonth(body.end);
+    checkEnd(row.start_month, end);
+    if (row.end_month && end > row.end_month) throw new HttpError(422, 'Create a new rule to restart this charge.');
+    const later = await db.query('SELECT 1 FROM hisaab_kitaab.variable_entries WHERE org_id=$1 AND rule_id=$2 AND month>$3 LIMIT 1', [org, id, end]);
+    if (later.rowCount) throw new HttpError(409, 'Entered expenses exist after the requested end month.');
+    await db.query('UPDATE hisaab_kitaab.charge_rules SET end_month=$3 WHERE org_id=$1 AND id=$2', [org, id, end]);
+    return { event: 'charge.ended', details: { id, end } };
+  });
+
+  mutation(router, pool, 'put', '/charges/:id/entry', 'billing', z.object({ month, amount: cents, reading: note.default('') }),
+    async (db, org, body, id) => {
+      const rule = required(await db.query(`SELECT property_id,interval_months,start_month::text,end_month::text
+        FROM hisaab_kitaab.charge_rules WHERE org_id=$1 AND id=$2 AND kind='variable'`, [org, id]));
+      if (!isScheduled(rule, body.month)) throw new HttpError(422, 'That charge is scheduled for a different month.');
+      const key = [org, rule.property_id, id, billingMonth(body.month)];
+      const previous = await db.query(`SELECT amount,reading FROM hisaab_kitaab.variable_entries
+        WHERE org_id=$1 AND property_id=$2 AND rule_id=$3 AND month=$4`, key);
+      await db.query(`INSERT INTO hisaab_kitaab.variable_entries(org_id,property_id,rule_id,month,amount,reading)
+        VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (org_id,property_id,rule_id,month)
+        DO UPDATE SET amount=excluded.amount,reading=excluded.reading`, [...key, body.amount, body.reading]);
+      return { event: 'expense.entry_saved', details: { ruleId: id, previous: previous.rows[0] ?? null, ...body } };
+    });
+
+  mutation(router, pool, 'post', '/leases/:id/expenses', 'billing',
+    z.object({ month, items: z.array(z.object({ title: name, amount: cents.min(1) })).min(1).max(30) }),
+    async (db, org, body, lease) => {
+      const period = billingMonth(body.month);
+      await leasePeriod(db, org, lease, period);
+      const rows = await db.query(`INSERT INTO hisaab_kitaab.expenses(org_id,lease_id,month,title,amount)
+        SELECT $1,$2,$3,title,amount FROM unnest($4::text[],$5::bigint[]) AS item(title,amount) RETURNING id`,
+      [org, lease, period, body.items.map(item => item.title), body.items.map(item => item.amount)]);
+      const ids = rows.rows.map(row => row.id);
+      return { event: 'expenses.added', details: { lease, ...body, ids }, response: { ids } };
+    }, { replay: true });
+
+  const movementFields = {
+    payment: z.object({ month, amount: cents.min(1), receivedOn: date, note: note.default('') }),
+    adjustment: z.object({ month, amount: z.number().int().min(-9999999999).max(9999999999).refine(value => value !== 0), note: note.min(3) }),
+  };
+  for (const [kind, schema] of Object.entries(movementFields)) {
+    mutation(router, pool, 'post', '/leases/:id/' + kind, kind === 'payment' ? 'payments' : 'admin', schema,
+      async (db, org, body, lease) => {
+        const period = billingMonth(body.month);
+        await leasePeriod(db, org, lease, period, true);
+        const row = required(await db.query(`INSERT INTO hisaab_kitaab.movements
+          (org_id,lease_id,month,kind,amount,note,received_on) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [org, lease, period, kind, body.amount, body.note, body.receivedOn ?? null]));
+        return created('ledger.' + kind, row, { lease, ...body });
+      }, { replay: true });
+  }
+
+  router.get('/users', async (req, res) => {
+    requireAccess(req.user, 'admin');
+    const { q, page } = paging.parse(req.query);
+    const result = await pool.query(`SELECT id,name,login,role,permissions,active FROM hisaab_kitaab.users
+      WHERE org_id=$1 AND ($2='' OR strpos(lower(name||' '||login),lower($2))>0)
+      ORDER BY name,id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+
+  mutation(router, pool, 'post', '/users', 'admin', z.discriminatedUnion('role', [
+    z.object({ role: z.literal('manager'), login, name, permissions }),
+    z.object({ role: z.literal('resident'), login, name, leaseId: uuid }),
+  ]), async (db, org, body) => {
+    if (body.role === 'resident') {
+      required(await db.query('SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2', [org, body.leaseId]));
+    }
+    const row = required(await db.query(`INSERT INTO hisaab_kitaab.users(org_id,name,login,role,lease_id,permissions)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [org, body.name, body.login, body.role, body.leaseId ?? null, body.permissions ?? []]));
+    return { event: 'user.invited', details: { id: row.id, role: body.role }, response: { id: row.id, code: await invite(db, row.id) } };
+  });
+
+  mutation(router, pool, 'patch', '/users/:id', 'admin', z.object({ active: z.boolean(), permissions }),
+    async (db, org, body, id) => {
+      const row = required(await db.query(`UPDATE hisaab_kitaab.users SET active=$3,
+        permissions=CASE WHEN role='manager' THEN $4 ELSE '{}'::text[] END
+        WHERE org_id=$1 AND id=$2 AND role IN ('manager','resident') RETURNING id`,
+      [org, id, body.active, body.permissions]));
+      if (!body.active) await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [id]);
+      return { event: 'user.updated', details: { id: row.id, ...body } };
+    });
+
+  mutation(router, pool, 'post', '/users/:id/invite', 'admin', z.object({}), async (db, org, _body, id) => {
+    required(await db.query(`SELECT id FROM hisaab_kitaab.users WHERE org_id=$1 AND id=$2
+      AND role IN ('manager','resident') AND active FOR UPDATE`, [org, id]));
+    return { event: 'user.reinvited', details: { id }, response: { code: await invite(db, id) } };
+  });
+
+  router.get('/audit', async (req, res) => {
+    requireAccess(req.user, 'admin');
+    const { page } = paging.parse(req.query);
+    const result = await pool.query(`SELECT a.id,a.action,a.details,a.created_at,u.name AS actor FROM hisaab_kitaab.audit_events a
+      JOIN hisaab_kitaab.users u ON u.id=a.actor_id WHERE a.org_id=$1 ORDER BY a.id DESC LIMIT 26 OFFSET $2`,
+    [req.user.org_id, (page - 1) * 25]);
+    res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
+  });
+}
