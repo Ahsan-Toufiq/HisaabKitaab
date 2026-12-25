@@ -1,14 +1,15 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.3. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
+Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.4. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
 Verified /admin activation, sign-in and sign-out, plus account-type enforcement on both live pages.
 Redesigned A4 bills verified in production for provisional and updated statements. Local visual checks covered multi-page tables.
 Migration 004 and optional property payment settings are live. Verified saving and clearing values in mobile Chromium, a February due date, PDF instructions and the original archive.
-Local tests passed for overdue and statement month selection. Migration 005 is applied. Next: confirm API 0.2.4, publish frontend, verify forward navigation and partial-payment status live.
+Migration 005 and overdue/month navigation are live. Verified partial and fully paid balances and both navigation directions in production mobile Chromium.
+Next: configure a custom domain when an owned hostname is selected.
 
 ## Current release
-- [~] Overdue ledger status and full statement month picker
+- [x] Overdue ledger status and full statement month picker
 - [x] Optional property due day and payment instructions on bills
 - [x] Redesigned rent statement PDFs
 - [x] Dedicated superadmin sign-in at /admin
