@@ -9,7 +9,8 @@ const pool = createPool(process.env.HK_MIGRATION_DATABASE_URL, 1);
 try {
   await transaction(pool, async db => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext('hisaab_kitaab:migrations'))");
-    await db.query('CREATE SCHEMA IF NOT EXISTS hisaab_kitaab');
+    const schema = await db.query("SELECT 1 FROM pg_namespace WHERE nspname='hisaab_kitaab'");
+    if (!schema.rowCount) await db.query('CREATE SCHEMA hisaab_kitaab');
     await db.query('REVOKE ALL ON SCHEMA hisaab_kitaab FROM PUBLIC');
     await db.query(`CREATE TABLE IF NOT EXISTS hisaab_kitaab.schema_migrations (
       name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
