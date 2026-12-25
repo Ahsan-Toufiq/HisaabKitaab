@@ -59,6 +59,9 @@ h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .welcome .edit-form { gap: 14px; }
 .welcome .edit-form > .button { width: 100%; justify-content: space-between; }
 .switch-login { margin-top: 16px; }
+.sign-in-options { margin-bottom: 20px; }
+.first-time { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-top: 15px; color: var(--ink-soft); font-size: .77rem; }
+.first-time .text-button { text-decoration: underline; text-underline-offset: 3px; }
 .password-wrap { position: relative; }
 .password-wrap input { padding-right: 50px; }
 .password-toggle { position: absolute; right: 5px; top: 27px; }
@@ -209,8 +212,8 @@ dialog::backdrop { background: #16203378; }
   .imprint { flex: 0 0 42px; width: 42px; height: 42px; margin: 0; }
   .cover-center h1 { font-size: 33px; line-height: 1; white-space: nowrap; letter-spacing: -.03em; padding-top: 5px; }
   .cover-title-line { display: inline; }
-  .entrance-content { flex: 1; padding: 19px 23px 18px; }
-  .entrance-nav .brand { visibility: hidden; width: 0; }
+  .entrance-content { flex: 1; grid-template-rows: 1fr auto; padding: 19px 23px 18px; }
+  .entrance-nav { display: none; }
   .welcome { padding: 22px 0 32px; }
   .welcome h2 { font-size: clamp(45px, 10vw, 68px); }
   .welcome > p { margin-bottom: 18px; }

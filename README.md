@@ -14,7 +14,7 @@ HK_PLATFORM_NAME='Your name' HK_PLATFORM_LOGIN='your-login' npm run bootstrap
 npm run api
 ```
 
-In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173`. Enter the platform activation code in **Activate account**, then choose **Platform administrator sign-in**. Set up the first organization with the landlord’s name and username. A blank organization name uses the landlord’s name. Hisaab Kitaab assigns a workspace code automatically. Use **Copy invitation** to share the sign-in details privately. Each workspace has independent usernames.
+In a second terminal, run `npm run dev` and open `http://127.0.0.1:5173`. Enter the platform activation code in **Activate account**, then choose **Superadmin** to sign in. Set up the first organization with the landlord’s name and username. A blank organization name uses the landlord’s name. Hisaab Kitaab assigns a workspace code automatically. Use **Copy invitation** to share the sign-in details privately. Each workspace has independent usernames.
 
 ## Billing behavior
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookKey, Eye, EyeOff, LockKeyhole } from 'lucide-react';
+import { ArrowLeft, BookKey, Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { save, type Session, type SignInDetails } from './api';
 import { Brand, EditForm, Label, value } from './ui';
 
@@ -9,6 +9,12 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
   const [visible, setVisible] = useState(false);
   const [activated, setActivated] = useState(false);
   const [details, setDetails] = useState<SignInDetails>();
+  const matchingDetails = details && (details.workspace === null) === platform ? details : undefined;
+
+  function changePortal(nextPlatform: boolean) {
+    setPlatform(nextPlatform);
+    setVisible(false);
+  }
   return <main className="entrance">
     <section className="entrance-art" aria-label="Hisaab Kitaab">
       <div className="cover-frame">
@@ -22,17 +28,19 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
       </div>
     </section>
     <section className="entrance-content">
-      <header className="entrance-nav"><Brand/><button className="text-button activation" onClick={() => {
-        setMode(mode === 'login' ? 'activate' : 'login'); setVisible(false);
-      }}>{mode === 'login' ? 'Activate account' : 'Sign in'}<ArrowUpRight size={15}/></button></header>
+      <header className="entrance-nav"><Brand/></header>
       <div className="welcome" key={mode}>
-        <span className="eyebrow"><span className="small-rule"/> {mode === 'login' ? 'Your workspace' : 'Account setup'}</span>
-        <h2>{mode === 'login' ? 'Open your ledger' : 'Activate your account'}</h2>
-        <p>{mode === 'login' ? 'Sign in to manage your property accounts or view your monthly statements.'
-          : 'Enter the invitation code from your account administrator and choose a password.'}</p>
+        {mode === 'login' && <div className="segmented sign-in-options" role="group" aria-label="Sign-in options">
+          <button type="button" aria-pressed={!platform} onClick={() => changePortal(false)}>Workspace</button>
+          <button type="button" aria-pressed={platform} onClick={() => changePortal(true)}>Superadmin</button>
+        </div>}
+        <h2>{mode === 'activate' ? 'Activate your account' : platform ? 'Superadmin sign-in' : 'Open your ledger'}</h2>
+        <p>{mode === 'activate' ? 'Use the one-time invitation code to set your password for the first time.'
+          : platform ? 'Sign in to manage landlord and property-manager workspaces.'
+            : 'Sign in to manage your property accounts or view your monthly statements.'}</p>
         {message && !activated && <div className="notice" role="status">{message}</div>}
         {activated && mode === 'login' && <div className="notice success" role="status">Account activated. You can sign in now.</div>}
-        <EditForm label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
+        <EditForm key={platform ? 'superadmin' : 'workspace'} label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
           if (mode === 'activate') {
             const signIn = await save<SignInDetails | undefined>('/activate', '', 'POST', {
               code: value(form, 'code'), password: form.get('password'), returnSignInDetails: true,
@@ -48,11 +56,11 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
         }}>
           {mode === 'activate' ? <Label title="Invitation code"><input name="code" autoComplete="one-time-code" minLength={43} maxLength={43} required/></Label>
             : <>
-              {!platform && <Label title="Workspace code" hint="Use the code in your sign-in invitation. It identifies the landlord’s workspace.">
-                <input name="workspace" defaultValue={details?.workspace ?? ''} placeholder="e.g. orchard-properties-a1b2c3d4"
+              {!platform && <Label title="Workspace code" hint="This identifies your landlord’s workspace. Use the same workspace code each time you sign in.">
+                <input name="workspace" defaultValue={matchingDetails?.workspace ?? ''} placeholder="e.g. orchard-properties-a1b2c3d4"
                   autoCapitalize="none" spellCheck={false} maxLength={50} required/>
               </Label>}
-              <Label title="Username"><input name="login" defaultValue={details?.login} autoComplete="username"
+              <Label title="Username"><input name="login" defaultValue={matchingDetails?.login} autoComplete="username"
                 autoCapitalize="none" spellCheck={false} maxLength={120} required/></Label>
             </>}
           <div className="password-wrap">
@@ -64,9 +72,12 @@ export function AuthScreen({ onSignIn, message }: { onSignIn: (session: Session)
               aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
           </div>
         </EditForm>
-        {mode === 'login' ? <button className="text-button switch-login" type="button" onClick={() => setPlatform(!platform)}>
-          {platform ? 'Use a property workspace' : 'Platform administrator sign-in'}</button>
-          : <button className="text-button switch-login" onClick={() => setMode('login')}><ArrowLeft size={15}/> Back to sign-in</button>}
+        {mode === 'login' ? <div className="first-time">
+          <span>First time signing in?</span>
+          <button className="text-button" type="button" onClick={() => { setMode('activate'); setVisible(false); }}>Activate account</button>
+        </div> : <button className="text-button switch-login" type="button" onClick={() => {
+          setMode('login'); setVisible(false);
+        }}><ArrowLeft size={15}/> Back to sign-in</button>}
       </div>
       <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace</footer>
     </section>
