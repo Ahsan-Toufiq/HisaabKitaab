@@ -389,6 +389,42 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     assert.ok(!(await request('/utility-rules?month=2025-03&view=due',{token:staff})).rows.some(r=>r.id===later.id));
   });
 
+  await t.test('departure choices route only new charges and monthly split revisions remain effective-dated', async () => {
+    const property = await post('/properties', admin, {name:'Handover checks',address:''});
+    const targets = [];
+    const accounts = [];
+    for (const recipient of ['outgoing','property']) {
+      const unit = await post('/properties/' + property.id + '/units', admin, {label:recipient});
+      const lease = await post('/leases', admin, {
+        propertyId:property.id,unitId:unit.id,resident:recipient,start:'2025-01',amount:10000,moveIn:'2025-01-01',
+      });
+      await patch('/leases/' + lease.id, admin, {end:'2025-01',moveOut:'2025-02-03',utilities:recipient});
+      targets.push({unit:unit.id,weight:1});
+      accounts.push(lease.id);
+    }
+    const split = {label:'Lighting',method:'equal',targets};
+    const settings = {propertyId:property.id,start:'2025-02',title:'Lighting',parts:[split],occupiedOnly:true};
+    const rule = await post('/utility-templates',admin,settings,201,randomUUID());
+    const feb = {propertyId:property.id,month:'2025-02',title:'Lighting',total:6000,
+      parts:[{...split,amount:6000}],occupiedOnly:true};
+    const preview = await post('/shared-bills/preview',admin,feb,200);
+    const posted = await post('/shared-bills',admin,{...feb,ruleId:rule.id,confirmation:preview.confirmation},201,randomUUID());
+    const shares = (await request('/shared-bills/'+posted.id,{token:admin})).shares;
+    assert.equal(shares.reduce((sum,row)=>sum+row.amount,0),6000);
+    for (const [index,id] of accounts.entries()) {
+      const jan = await request('/leases/'+id+'/ledger?month=2025-01',{token:admin});
+      assert.equal(jan.current.charges,index===0 ? 13000 : 10000);
+    }
+    const path = '/utility-templates/'+rule.id;
+    const revise = {...settings,start:'2025-03',title:'Outdoor lighting',parts:[{...split,targets:[targets[1]]}]};
+    await request(path,{method:'PUT',token:admin,body:{...revise,start:'2025-02'},status:409,key:randomUUID()});
+    await request(path,{method:'PUT',token:admin,body:revise,key:randomUUID()});
+    assert.equal((await request(path+'?month=2025-02',{token:admin})).title,'Lighting');
+    const march = await request(path+'?month=2025-03',{token:admin});
+    assert.equal(march.title,'Outdoor lighting');
+    assert.deepEqual(march.parts[0].targets,[targets[1]]);
+  });
+
   await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
   await request('/me', { token: aliceToken, status: 401 });
   await request('/me', { token: outsider });
