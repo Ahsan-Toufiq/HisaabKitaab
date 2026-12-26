@@ -253,6 +253,76 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   assert.equal(audit.rows.filter(event => event.action === 'expenses.added').length, 1);
   assert.ok(audit.rows.some(event => event.action === 'ledger.adjustment'));
 
+  await t.test('shared supplier bills post once, reconcile independently and credit the actual payer in the payment month',async()=>{
+    const vacant=await post(path,admin,{label:'Vacant C'});
+    const body={propertyId:property.id,month,title:'Combined utility',total:1200000,parts:[
+      {method:'equal',label:'Service fee',amount:300000,targets:[a,b,vacant].map(u=>({unit:u.id,weight:1}))},
+      {method:'meter',label:'Consumption',amount:900000,meters:[
+        {id:a.id,parent:null,label:'Main',opening:1000,closing:1900,targets:[{unit:'property',weight:1}]},
+        {id:b.id,parent:a.id,label:'Shared wing',split:'percent',opening:3000,closing:3600,targets:[{unit:a.id,weight:6000},{unit:b.id,weight:4000}]},
+      ]},
+    ]};
+    const check=async(payload,token=staff)=>post('/shared-bills/preview',token,payload,200);
+    const preview=await check(body);
+    assert.equal(preview.shares.reduce((sum,r)=>sum+r.amount,0),body.total);
+    assert.ok(preview.shares.find(r=>r.unit===vacant.id).recipient.includes('Vacant'));
+    await post('/shared-bills/preview',outsider,body,404);
+    await post('/shared-bills/preview',aliceToken,body,403);
+    await post('/shared-bills',staff,{...body,confirmation:'0'.repeat(64)},409,randomUUID());
+    const before=(await request(ledger,{token:admin})).current;
+    const saveKey=randomUUID();
+    const payload={...body,confirmation:preview.confirmation};
+    const shared=await post('/shared-bills',staff,payload,201,saveKey);
+    assert.deepEqual(await post('/shared-bills',staff,payload,201,saveKey),shared);
+    const billPath='/shared-bills/'+shared.id;
+    await request(billPath,{token:outsider,status:404});
+    await request(billPath,{token:aliceToken,status:403});
+    assert.equal((await request(ledger,{token:aliceToken})).current.charges-before.charges,460000);
+    const issued=await post(invoice,admin,undefined,200);
+    const archive=(await request('/audit',{token:admin})).rows.find(r=>r.action==='invoice.issued');
+    const payPath=billPath+'/payments';
+    const pay={payer:'tenant',leaseId:alice.id,paidOn:'2025-03-01',amount:700000};
+    await post(payPath,staff,pay,403,randomUUID());
+    await post(payPath,outsider,pay,404,randomUUID());
+    const paymentKey=randomUUID();
+    const [one,two]=await Promise.all([post(payPath,admin,pay,201,paymentKey),post(payPath,admin,pay,201,paymentKey)]);
+    assert.equal(one.id,two.id);
+    assert.equal((await request(ledger,{token:aliceToken})).current.supplierCredits,0);
+    const march=await request(prefix+'/ledger?month=2025-03',{token:aliceToken});
+    assert.equal(march.current.supplierCredits,700000);
+    assert.equal(march.current.paid,0);
+    assert.equal((await request('/leases/'+replacement.id+'/ledger?month=2025-03',{token:admin})).current.supplierCredits,0);
+    const managerPay=await post(payPath,admin,{payer:'manager',amount:200000,paidOn:'2025-02-10'},201,randomUUID());
+    await post(payPath,admin,{...pay,leaseId:bob.id,amount:300000},201,randomUUID());
+    await post(payPath,admin,{...pay,amount:1},422,randomUUID());
+    assert.equal((await request(billPath,{token:admin})).paid,body.total);
+    await post('/supplier-payments/'+managerPay.id+'/reverse',admin,{reason:'Incorrect receipt'},201,randomUUID());
+    assert.equal((await request(billPath,{token:admin})).paid,1000000);
+    await post(payPath,admin,{payer:'landlord',amount:100000,paidOn:'2025-03-02'},201,randomUUID());
+    const revised={...body,total:1300000,parts:body.parts.map((p,i)=>i?{...p,amount:p.amount+100000}:p)};
+    const update={...revised,confirmation:(await check(revised)).confirmation,version:1};
+    await request(billPath,{method:'PUT',token:staff,body:update,key:randomUUID()});
+    await request(billPath,{method:'PUT',token:staff,body:update,key:randomUUID(),status:409});
+    assert.equal((await request(billPath,{token:admin})).version,2);
+    assert.deepEqual(await request('/documents/'+archive.details.documentId,{token:admin}),issued);
+    assert.notDeepEqual(await post(invoice,admin,undefined,200),issued);
+    const next={...body,month:'2025-03'};
+    assert.equal((await check(next)).shares.find(s=>s.unit===a.id).lease,replacement.id);
+    await patch(prefix,admin,{end:'2025-01'},409);
+    await post(billPath+'/cancel',admin,{version:2,reason:'Duplicate record'},409,randomUUID());
+    const setups='/shared-bills/setups?month=2025-03';
+    assert.equal((await request(setups,{token:staff})).rows[0].id,shared.id);
+    await request(setups,{token:aliceToken,status:403});
+    const repeated={...next,confirmation:(await check(next)).confirmation,reuseFrom:shared.id};
+    const copy=await post('/shared-bills',staff,repeated,201,randomUUID());
+    assert.equal((await request(setups,{token:staff})).rows.length,0);
+    await post('/shared-bills',staff,repeated,409,randomUUID());
+    await post('/shared-bills/'+copy.id+'/cancel',staff,{version:1,reason:'Duplicate record'},201,randomUUID());
+    assert.deepEqual((await request('/shared-bills/'+copy.id,{token:admin})).shares,[]);
+    await post('/shared-bills/'+copy.id+'/payments',admin,pay,409,randomUUID());
+    await post('/shared-bills',staff,repeated,201,randomUUID());
+  });
+
   await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
   await request('/me', { token: aliceToken, status: 401 });
   await request('/me', { token: outsider });

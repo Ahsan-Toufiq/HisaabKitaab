@@ -70,7 +70,7 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
         items.push({ title: rule.title, kind: rule.targets.length > 1 ? 'shared' : rule.kind, amount });
       }
       for (const expense of expenseMonths.get(month) ?? []) {
-        items.push({ title: expense.title, kind: 'expense', amount: Number(expense.amount) });
+        items.push({ title: expense.title, kind: expense.kind ?? 'expense', amount: Number(expense.amount) });
       }
     }
 
@@ -78,12 +78,13 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     const charges = items.reduce((sum, item) => sum + item.amount, 0);
     const paid = activity.reduce((sum, row) => sum + (row.kind === 'payment' ? row.amount : 0), 0);
     const adjustments = activity.reduce((sum, row) => sum + (row.kind === 'adjustment' ? row.amount : 0), 0);
-    balance = opening + paid + adjustments - charges;
+    const supplierCredits = activity.reduce((sum, row) => sum + (row.kind === 'supplier_credit' ? row.amount : 0), 0);
+    balance = opening + paid + supplierCredits + adjustments - charges;
     if (!Number.isSafeInteger(balance)) throw new Error('Ledger exceeds supported balance range.');
     const status = missing.length || earlierMissing ? 'draft'
       : balance > 0 ? 'credit' : balance === 0 ? 'settled'
-        : paid ? 'partial' : opening < 0 ? 'carried' : 'due';
-    history.push({ month, opening, charges, paid, adjustments, balance, status, items, missing, earlierMissing, activity });
+        : (paid || supplierCredits) ? 'partial' : opening < 0 ? 'carried' : 'due';
+    history.push({ month, opening, charges, paid, supplierCredits, adjustments, balance, status, items, missing, earlierMissing, activity });
     earlierMissing += missing.length;
   }
   return { current: history.at(-1) ?? null, history: history.reverse() };

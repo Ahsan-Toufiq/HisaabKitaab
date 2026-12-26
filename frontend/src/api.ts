@@ -18,11 +18,11 @@ export type Charge = {
   start_month: string; end_month: string | null; target_count: number;
 };
 export type Statement = {
-  month: string; opening: number; charges: number; paid: number; adjustments: number; balance: number;
+  month: string; opening: number; charges: number; paid: number; supplierCredits: number; adjustments: number; balance: number;
   status: 'draft' | 'credit' | 'settled' | 'partial' | 'carried' | 'due'; earlierMissing: number;
   items: { title: string; kind: string; amount: number }[];
   missing: string[];
-  activity: { kind: 'payment' | 'adjustment'; amount: number; note: string; received_on: string | null; created_at: string }[];
+  activity: { kind: 'payment' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
   overdue: boolean;

@@ -53,6 +53,8 @@ export function registerLeaseRecords(router, pool, mutation) {
     const end = body.end ? billingMonth(body.end) : null;
     await checkOccupancy(db, org, lease.unit_id, start, end, id);
     const conflict = await db.query(`SELECT 1 FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2 AND (month<$3 OR month>$4)
+      UNION ALL SELECT 1 FROM hisaab_kitaab.current_bill_shares WHERE org_id=$1 AND lease_id=$2 AND (month<$3 OR month>$4)
+      UNION ALL SELECT 1 FROM hisaab_kitaab.supplier_payments WHERE org_id=$1 AND lease_id=$2 AND void_reason IS NULL AND paid_on<$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2 AND effective_month<>$5 AND (effective_month<=$3 OR effective_month>$4)
       UNION ALL SELECT 1 FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>'' AND month<$3

@@ -1,0 +1,603 @@
+import { useState } from 'react';
+import { ArrowLeft, ArrowRight, Copy, Plus, ReceiptText } from 'lucide-react';
+import { can, money, monthLabel, save, today, useResource, type Lease, type Page } from './api';
+import { PropertyPicker, type ScreenProps } from './properties';
+import {
+  amount,
+  Dialog,
+  EditForm,
+  Empty,
+  Feedback,
+  Label,
+  MoneyField,
+  PagedFooter,
+  SearchField,
+  useList,
+  value,
+} from './ui';
+import {
+  draftParts,
+  newPart,
+  nextMonth,
+  prepareParts,
+  scaled,
+  type Bill,
+  type Detail,
+  type Share,
+} from './shared-bill-model';
+import { SplitEditor } from './shared-split-editor';
+import './shared-expenses.css';
+
+type Editor = { kind: 'new' } | { kind: 'edit' | 'reuse'; bill: Detail };
+const status = (bill: Bill) =>
+  bill.cancelledReason
+    ? 'Cancelled'
+    : bill.paid === bill.total
+      ? 'Supplier paid'
+      : bill.paid
+        ? 'Partly paid'
+        : 'Supplier unpaid';
+
+function Shares({ rows }: { rows: Share[] }) {
+  return (
+    <div className="share-lines">
+      {rows.map((row, i) => (
+        <div className="statement-row" key={i}>
+          <span>
+            {row.recipient}
+            <small>{row.component}</small>
+          </span>
+          <strong>{money(row.amount)}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BillEditor({
+  editor,
+  token,
+  month,
+  done,
+}: {
+  editor: Editor;
+  token: string;
+  month: string;
+  done: (id: string, month: string) => void;
+}) {
+  const source = editor.kind === 'new' ? undefined : editor.bill;
+  const editing = editor.kind === 'edit';
+  const [property, setProperty] = useState(source?.propertyId ?? '');
+  const [period, setPeriod] = useState(
+    source && !editing && month <= source.month ? nextMonth(source.month) : editing ? source!.month : month,
+  );
+  const [title, setTitle] = useState(source?.title ?? '');
+  const [total, setTotal] = useState(source && editing ? (source.total / 100).toFixed(2) : '');
+  const [parts, setParts] = useState(() =>
+    source ? draftParts(source.parts, !editing, period === nextMonth(source.month)) : [newPart()],
+  );
+  const [preview, setPreview] = useState<{ shares: Share[]; confirmation: string }>();
+  const body = () => {
+    const billTotal = scaled(total, 2, 'supplier total');
+    return {
+      propertyId: property,
+      month: period,
+      title: title.trim(),
+      total: billTotal,
+      parts: prepareParts(parts, title, billTotal),
+    };
+  };
+  if (preview)
+    return (
+      <EditForm
+        label={editing ? 'Save revised bill' : 'Post shared expense'}
+        submit={async (_form, key) => {
+          const result = await save<{ id: string }>(
+            editing ? '/shared-bills/' + source!.id : '/shared-bills',
+            token,
+            editing ? 'PUT' : 'POST',
+            {
+              ...body(),
+              confirmation: preview.confirmation,
+              reuseFrom: editor.kind === 'reuse' ? source!.id : undefined,
+              version: editing ? source!.version : undefined,
+            },
+            key,
+          );
+          done(result.id, period);
+        }}
+      >
+        <button type="button" className="text-button" onClick={() => setPreview(undefined)}>
+          <ArrowLeft size={15} /> Back to split
+        </button>
+        <div className="bill-cover">
+          <p className="eyebrow">{monthLabel(period)}</p>
+          <h3>{title}</h3>
+          <span>Supplier total · PKR</span>
+          <strong>{money(scaled(total, 2, 'amount'))}</strong>
+        </div>
+        <h3>Allocation preview</h3>
+        <Shares rows={preview.shares} />
+        <p className="quiet">
+          Posting adds these charges to the selected month. Record supplier payments separately when paid.
+        </p>
+      </EditForm>
+    );
+  return (
+    <EditForm
+      key="entry"
+      label="Review shares"
+      unavailable={!property}
+      submit={async () => setPreview(await save('/shared-bills/preview', token, 'POST', body()))}
+    >
+      {source ? (
+        <p className="eyebrow">{source.property}</p>
+      ) : (
+        <PropertyPicker
+          token={token}
+          current={property}
+          change={(id) => {
+            setProperty(id);
+            setParts([newPart()]);
+          }}
+        />
+      )}
+      <Label title="Expense name">
+        <input
+          required
+          value={title}
+          maxLength={120}
+          placeholder="e.g. Building electricity"
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </Label>
+      <div className="field-pair">
+        <Label title="Billing month">
+          <input
+            type="month"
+            value={period}
+            min={editor.kind === 'reuse' ? nextMonth(source!.month) : '2000-01'}
+            max="2099-12"
+            required
+            disabled={editing}
+            onChange={(e) => {
+              setPeriod(e.target.value);
+              if (source && !editing)
+                setParts(
+                  parts.map((p) => ({ ...p, meters: p.meters.map((m) => ({ ...m, opening: '', closing: '' })) })),
+                );
+            }}
+          />
+        </Label>
+        <Label title="Supplier total (PKR)">
+          <input
+            inputMode="decimal"
+            required
+            value={total}
+            placeholder="0.00"
+            onChange={(e) => setTotal(e.target.value)}
+          />
+        </Label>
+      </div>
+      {property && (
+        <>
+          {parts.map((part, index) => (
+            <SplitEditor
+              key={part.id}
+              part={part}
+              token={token}
+              property={property}
+              multiple={parts.length > 1}
+              change={(p) => setParts(parts.map((old, i) => (i === index ? p : old)))}
+              remove={() => setParts(parts.filter((old) => old.id !== part.id))}
+            />
+          ))}
+          <button type="button" className="text-button" onClick={() => setParts([...parts, newPart()])}>
+            <Plus size={14} /> Split another component differently
+          </button>
+        </>
+      )}
+    </EditForm>
+  );
+}
+
+function Settlement({ bill, token, done }: { bill: Bill; token: string; done: () => void }) {
+  const [payer, setPayer] = useState('landlord');
+  const list = useList();
+  const tenants = useResource<Page<Lease>>(
+    payer === 'tenant' ? '/leases?property=' + bill.propertyId + '&' + list.params : null,
+    token,
+  );
+  return (
+    <EditForm
+      label="Record supplier payment"
+      submit={async (form, key) => {
+        await save(
+          '/shared-bills/' + bill.id + '/payments',
+          token,
+          'POST',
+          {
+            payer,
+            leaseId: payer === 'tenant' ? value(form, 'lease') : undefined,
+            amount: amount(form),
+            paidOn: value(form, 'paidOn'),
+            note: value(form, 'note'),
+          },
+          key,
+        );
+        done();
+      }}
+    >
+      <p className="quiet">
+        {bill.title} · PKR {money(bill.total - bill.paid)} still payable
+      </p>
+      <Label title="Who paid the supplier?">
+        <select value={payer} onChange={(e) => setPayer(e.target.value)}>
+          <option value="landlord">Landlord</option>
+          <option value="tenant">Tenant</option>
+          <option value="manager">Property manager</option>
+        </select>
+      </Label>
+      {payer === 'tenant' && (
+        <>
+          <SearchField value={list.search} change={list.setSearch} placeholder="Find tenant" />
+          <Label
+            title="Tenant to credit"
+            hint="The credit appears on this tenant’s statement in the month they paid."
+          >
+            <select name="lease" required defaultValue="">
+              <option value="">Choose tenant</option>
+              {tenants.data?.rows.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.resident} · {l.label} · from {monthLabel(l.start_month)}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <Feedback {...tenants} />
+          <PagedFooter list={list} data={tenants.data} />
+        </>
+      )}
+      <div className="field-pair">
+        <MoneyField initial={((bill.total - bill.paid) / 100).toFixed(2)} />
+        <Label title="Date paid">
+          <input type="date" name="paidOn" required max={today()} defaultValue={today()} />
+        </Label>
+      </div>
+      <Label title="Reference or note (optional)">
+        <input name="note" maxLength={500} />
+      </Label>
+    </EditForm>
+  );
+}
+
+export function SharedExpenses({ session, month, revision, refresh, notify }: ScreenProps) {
+  const token = session.token;
+  const [all, setAll] = useState(false);
+  const suggestions = useList();
+  const [reuse, setReuse] = useState('');
+  const setups = useResource<Page<Pick<Bill, 'id' | 'title' | 'property' | 'month'>>>(
+    !all && can(session.user, 'billing') ? '/shared-bills/setups?month=' + month + '&' + suggestions.params : null,
+    token,
+    revision,
+  );
+  const reusable = useResource<Detail>(reuse ? '/shared-bills/' + reuse : null, token, revision);
+  const list = useList();
+  const [selected, select] = useState('');
+  const [editor, setEditor] = useState<Editor>();
+  const [payment, setPayment] = useState(false);
+  const [cancel, setCancel] = useState(false);
+  const [reversal, setReversal] = useState('');
+  const bills = useResource<Page<Bill>>(
+    '/shared-bills?' + list.params + (all ? '' : '&month=' + month),
+    token,
+    revision,
+  );
+  const detail = useResource<Detail>(selected ? '/shared-bills/' + selected : null, token, revision);
+  const bill = detail.data;
+  const update = (message: string) => {
+    refresh();
+    notify(message);
+  };
+  return (
+    <div className="shared-desk">
+      <div className="expense-toolbar">
+        <div>
+          <h3>Shared expenses</h3>
+          <p className="quiet">Distribute a supplier bill and track who paid it.</p>
+        </div>
+        {can(session.user, 'billing') && (
+          <button className="button primary" onClick={() => setEditor({ kind: 'new' })}>
+            <Plus size={16} /> Add shared expense
+          </button>
+        )}
+      </div>
+      <div className="expense-tools">
+        <SearchField placeholder="Find expense or property" value={list.search} change={list.setSearch} />
+        <label className="period-filter">
+          Show{' '}
+          <select
+            value={all ? 'all' : 'month'}
+            onChange={(e) => {
+              setAll(e.target.value === 'all');
+              list.change(1);
+            }}
+          >
+            <option value="month">{monthLabel(month)}</option>
+            <option value="all">All months</option>
+          </select>
+        </label>
+      </div>
+      <Feedback {...bills} retry={refresh} />
+      {bills.data &&
+        (bills.data.rows.length ? (
+          <div className="expense-register">
+            {bills.data.rows.map((b) => (
+              <button className="expense-line" key={b.id} onClick={() => select(b.id)}>
+                <ReceiptText size={19} />
+                <span>
+                  <strong>{b.title}</strong>
+                  <small>
+                    {b.property} · {monthLabel(b.month)}
+                  </small>
+                </span>
+                <span className="expense-values">
+                  <strong>PKR {money(b.total)}</strong>
+                  <small>{status(b)}</small>
+                </span>
+                <ArrowRight size={15} />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Empty title="No shared expenses">
+            {all
+              ? 'Add a supplier bill to start allocating costs.'
+              : 'Add a bill for this month, or select All months to reuse a previous split.'}
+          </Empty>
+        ))}
+      <PagedFooter data={bills.data} list={list} />
+      <Feedback error={setups.error} retry={refresh} />
+      {setups.data && (setups.data.rows.length > 0 || suggestions.page > 1) && (
+        <details className="previous-splits" open={bills.data?.rows.length === 0}>
+          <summary>Reuse a previous split</summary>
+          {setups.data.rows.map((row) => (
+            <button className="expense-line" key={row.id} onClick={() => setReuse(row.id)}>
+              <Copy size={16} />
+              <span>
+                <strong>{row.title}</strong>
+                <small>
+                  {row.property} · {monthLabel(row.month)}
+                </small>
+              </span>
+              <span>Use split</span>
+              <ArrowRight size={15} />
+            </button>
+          ))}
+          <PagedFooter list={suggestions} data={setups.data} />
+        </details>
+      )}
+      {reuse && (
+        <Dialog title="Reuse expense split" close={() => setReuse('')}>
+          <Feedback {...reusable} retry={refresh} />
+          {reusable.data && (
+            <BillEditor
+              token={token}
+              month={month}
+              editor={{ kind: 'reuse', bill: reusable.data }}
+              done={(id, postedMonth) => {
+                setReuse('');
+                select(id);
+                if (postedMonth !== month) setAll(true);
+                update('Shared expense posted.');
+              }}
+            />
+          )}
+        </Dialog>
+      )}
+      {selected && !editor && !payment && !reversal && !cancel && (
+        <Dialog title="Expense details" close={() => select('')}>
+          <Feedback {...detail} retry={refresh} />
+          {bill && (
+            <div className="bill-details">
+              <div className="bill-cover">
+                <p className="eyebrow">
+                  {bill.property} · {monthLabel(bill.month)}
+                </p>
+                <h3>{bill.title}</h3>
+                <div className="bill-figures">
+                  <div>
+                    <span>Supplier bill · PKR</span>
+                    <strong>{money(bill.total)}</strong>
+                  </div>
+                  <div>
+                    <span>{bill.cancelledReason ? 'Cancelled' : 'Still payable · PKR'}</span>
+                    <strong>{money(bill.cancelledReason ? 0 : bill.total - bill.paid)}</strong>
+                  </div>
+                </div>
+              </div>
+              <div className="button-row">
+                {!bill.cancelledReason && can(session.user, 'payments') && bill.paid < bill.total && (
+                  <button className="button primary" onClick={() => setPayment(true)}>
+                    Record supplier payment
+                  </button>
+                )}
+                {can(session.user, 'billing') && (
+                  <>
+                    <button className="button" onClick={() => setEditor({ kind: 'reuse', bill })}>
+                      <Copy size={15} /> Reuse split
+                    </button>
+                    {!bill.cancelledReason && (
+                      <button className="text-button" onClick={() => setEditor({ kind: 'edit', bill })}>
+                        Edit bill
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              {bill.cancelledReason ? (
+                <p className="notice">Cancelled · {bill.cancelledReason}</p>
+              ) : (
+                <div>
+                  <h3>Allocated shares</h3>
+                  <Shares rows={bill.shares} />
+                </div>
+              )}
+              {bill.parts.some((p) => p.method === 'meter') && (
+                <details className="previous-splits">
+                  <summary>Meter readings</summary>
+                  {bill.parts.map(
+                    (part, index) =>
+                      part.method === 'meter' && (
+                        <section key={index}>
+                          {bill.parts.length > 1 && <h4>{part.label}</h4>}
+                          {part.meters.map((m) => {
+                            const used = m.closing - m.opening;
+                            const children = part.meters.filter((child) => child.parent === m.id);
+                            const residual = used - children.reduce((sum, c) => sum + c.closing - c.opening, 0);
+                            const parent = part.meters.find((parent) => parent.id === m.parent);
+                            return (
+                              <div className="statement-row" key={m.id}>
+                                <span>
+                                  {m.label}
+                                  <small>
+                                    {parent ? 'Sub-meter of ' + parent.label : 'Independent meter'} ·{' '}
+                                    {m.opening / 1000} → {m.closing / 1000}
+                                  </small>
+                                </span>
+                                <span>
+                                  {used / 1000} used
+                                  {children.length > 0 && <small>{residual / 1000} after sub-meters</small>}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </section>
+                      ),
+                  )}
+                </details>
+              )}
+              <div>
+                <h3>Supplier payments</h3>
+                {bill.payments.length ? (
+                  bill.payments.map((p) => (
+                    <div className="statement-row" key={p.id}>
+                      <span>
+                        {p.resident || (p.payer === 'landlord' ? 'Landlord' : 'Property manager')}
+                        <small>
+                          {p.paidOn}
+                          {p.note ? ' · ' + p.note : ''}
+                        </small>
+                        {p.voidReason && <small>Reversed · {p.voidReason}</small>}
+                      </span>
+                      <span>
+                        {money(p.amount)}
+                        {!p.voidReason && can(session.user, 'payments') && (
+                          <button className="text-button" onClick={() => setReversal(p.id)}>
+                            Reverse
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="quiet">No supplier payments recorded.</p>
+                )}
+              </div>
+              {!bill.cancelledReason && !bill.paid && can(session.user, 'billing') && (
+                <button className="text-button" onClick={() => setCancel(true)}>
+                  Cancel expense
+                </button>
+              )}
+            </div>
+          )}
+        </Dialog>
+      )}
+      {cancel && bill && (
+        <Dialog title="Cancel shared expense" close={() => setCancel(false)}>
+          <EditForm
+            label="Confirm cancellation"
+            submit={async (form, key) => {
+              await save(
+                '/shared-bills/' + bill.id + '/cancel',
+                token,
+                'POST',
+                { reason: value(form, 'reason'), version: bill.version },
+                key,
+              );
+              setCancel(false);
+              update('Expense cancelled.');
+            }}
+          >
+            <p className="quiet">
+              Cancelling removes the posted shares from current statements. The activity log retains the original
+              expense.
+            </p>
+            <Label title="Cancellation reason">
+              <input name="reason" minLength={3} maxLength={500} required />
+            </Label>
+          </EditForm>
+        </Dialog>
+      )}
+      {editor && (
+        <Dialog
+          title={
+            editor.kind === 'edit'
+              ? 'Edit shared expense'
+              : editor.kind === 'reuse'
+                ? 'Reuse expense split'
+                : 'New shared expense'
+          }
+          close={() => setEditor(undefined)}
+        >
+          <BillEditor
+            editor={editor}
+            token={token}
+            month={month}
+            done={(id, postedMonth) => {
+              setEditor(undefined);
+              select(id);
+              if (postedMonth !== month) setAll(true);
+              update('Shared expense posted.');
+            }}
+          />
+        </Dialog>
+      )}
+      {payment && bill && (
+        <Dialog title="Record supplier payment" close={() => setPayment(false)}>
+          <Settlement
+            bill={bill}
+            token={token}
+            done={() => {
+              setPayment(false);
+              update('Supplier payment recorded.');
+            }}
+          />
+        </Dialog>
+      )}
+      {reversal && (
+        <Dialog title="Reverse supplier payment" close={() => setReversal('')}>
+          <EditForm
+            label="Reverse payment"
+            submit={async (form, key) => {
+              await save(
+                '/supplier-payments/' + reversal + '/reverse',
+                token,
+                'POST',
+                { reason: value(form, 'reason') },
+                key,
+              );
+              setReversal('');
+              update('Supplier payment reversed.');
+            }}
+          >
+            <p className="quiet">This reopens the amount payable and removes any corresponding tenant credit.</p>
+            <Label title="Reason">
+              <input name="reason" minLength={3} maxLength={500} required />
+            </Label>
+          </EditForm>
+        </Dialog>
+      )}
+    </div>
+  );
+}

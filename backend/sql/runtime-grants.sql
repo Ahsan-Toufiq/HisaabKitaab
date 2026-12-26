@@ -9,3 +9,6 @@ GRANT DELETE ON hisaab_kitaab.sessions, hisaab_kitaab.invitations,
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA hisaab_kitaab TO hk_runtime;
 GRANT UPDATE ON hisaab_kitaab.properties, hisaab_kitaab.units, hisaab_kitaab.rent_terms,
   hisaab_kitaab.invoice_notes TO hk_runtime;
+GRANT UPDATE (title,total,version,recipe) ON hisaab_kitaab.shared_bills TO hk_runtime;
+GRANT UPDATE (void_reason) ON hisaab_kitaab.supplier_payments TO hk_runtime;
+GRANT UPDATE (cancelled_reason) ON hisaab_kitaab.shared_bills TO hk_runtime;

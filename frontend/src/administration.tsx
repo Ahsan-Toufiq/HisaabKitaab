@@ -110,6 +110,8 @@ function LeasePicker({ token }: { token: string }) {
 }
 
 const eventLabels: Record<string, string> = {
+  'shared_bill.cancelled': 'Shared expense cancelled', 'shared_bill.posted': 'Shared bill posted', 'shared_bill.revised': 'Shared bill revised',
+  'supplier.payment_recorded': 'Supplier payment recorded', 'supplier.payment_reversed': 'Supplier payment reversed',
   'property.updated': 'Property edited', 'unit.updated': 'Unit edited', 'lease.updated': 'Lease details edited',
   'invoice.issued': 'Statement PDF issued', 'invoice.note_updated': 'Statement note changed',
   'samples.added': 'Sample properties and ledgers added',

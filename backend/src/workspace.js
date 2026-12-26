@@ -1,3 +1,4 @@
+import { registerSharedBills } from './shared-bills.js';
 import { z } from 'zod';
 import { digest, invite, requireAccess } from './auth.js';
 import { checkOccupancy, leaseDetails, registerLeaseRecords } from './lease-records.js';
@@ -71,6 +72,7 @@ async function leasePeriod(db, org, lease, period, allowAfterEnd = false) {
 }
 
 export function registerWorkspace(router, pool) {
+  registerSharedBills(router, pool, mutation);
   registerLeaseRecords(router, pool, mutation);
   router.get('/leases', async (req, res) => {
     requireAccess(req.user, 'read');
@@ -141,6 +143,7 @@ export function registerWorkspace(router, pool) {
     const end = billingMonth(body.end);
     await leasePeriod(db, org, id, end);
     const future = await db.query(`SELECT 1 FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2 AND month>$3
+      UNION ALL SELECT 1 FROM hisaab_kitaab.current_bill_shares WHERE org_id=$1 AND lease_id=$2 AND month>$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2 AND effective_month>$3 LIMIT 1`, [org, id, end]);
     if (future.rowCount) throw new HttpError(409, 'Rent changes or expenses exist after the requested end month.');
     await db.query('UPDATE hisaab_kitaab.leases SET end_month=$3 WHERE org_id=$1 AND id=$2', [org, id, end]);

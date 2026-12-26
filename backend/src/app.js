@@ -94,6 +94,9 @@ export function createHkApi({
     if (error.code === '23505' && ['hk_users_login_unique', 'users_org_id_login_key'].includes(error.constraint)) {
       return res.status(409).json({ error: 'That username is already in use. Choose another username.' });
     }
+    if (error.code === '23505' && error.constraint === 'hk_shared_series_period') {
+      return res.status(409).json({ error: 'A bill using this split already exists in that month. Open it to make a correction.' });
+    }
     if (error.code === '23505') return res.status(409).json({ error: 'A record with those details already exists.' });
     if (['23503', '23514'].includes(error.code)) return res.status(422).json({ error: 'The record conflicts with existing ledger data.' });
     if (['55P03', '57014', '40001'].includes(error.code)) return res.status(503).json({ error: 'Ledger is busy. Please retry.' });

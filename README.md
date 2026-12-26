@@ -36,6 +36,28 @@ Under `/api/hk`, `PATCH /properties/:id` updates the name and address, and `PATC
 
 Migration 003 adds the global username index. Before upgrading another installation, check for duplicate lowercased logins and resolve them with the account holders. Reapply runtime grants after migration. Issued PDFs grow the shared PostgreSQL database with usage, so include them in backup and capacity planning.
 
+## Shared supplier expenses
+
+From **Billing desk → Shared expenses**, enter a property's supplier total, choose recipients and review the posted shares. Add a component for a different allocation method or rate. Within each usage component enter cumulative readings in the same units. The engine subtracts each immediate sub-meter from its parent and distributes the remaining consumption. Vacant-unit shares are charged to the property. Amounts use integer paisa, readings use thousandths, and percentages use basis points.
+
+Money paid directly to a supplier credits the paying tenant in the payment month. Money collected by a landlord goes through the existing tenant payment form. Record a subsequent transfer of those collected funds to the supplier as a landlord payment. Corrections and reversals retain their audit records. Open an existing bill and choose **Reuse split** to copy it into a later period with fresh closing readings, payments and occupants. End any old variable rule for the same expense before the first period using the new split.
+
+All routes below use the existing authenticated `/api/hk` namespace. Staff with billing permission can post, revise and cancel bills. Staff with payments permission can record and reverse supplier payments. Residents receive their own posted shares and credits through their statements.
+
+| Request | Behaviour |
+| --- | --- |
+| GET /shared-bills | Paginated register, filter by month, property UUID or search text |
+| GET /shared-bills/setups | Latest reusable split per series awaiting entry in the requested month |
+| GET /shared-bills/:id | Current calculation, allocated shares and payment history |
+| POST /shared-bills/preview | Validate title, propertyId, month, total and parts. Returns shares and confirmation digest |
+| POST /shared-bills | Post the previewed payload with confirmation. Optional reuseFrom copies a series to a later month |
+| PUT /shared-bills/:id | Recalculate with confirmation and current version |
+| POST /shared-bills/:id/payments | Record payer, paidOn, amount, optional note and tenant leaseId |
+| POST /supplier-payments/:id/reverse | Reverse a payment with a reason |
+| POST /shared-bills/:id/cancel | Remove unpaid shares with a reason and current version |
+
+Posting, revision, cancellation and payment writes require a UUID Idempotency-Key. Reapply the runtime grants after migrations 006–008.
+
 ## Render deployment
 
 `render.yaml` defines the static frontend. Set `VITE_HK_API_BASE` to the public, HTTPS backend origin with the `/api/hk` suffix at build time. The custom domain can be added to the static service when DNS is available. Add that exact HTTPS origin to `HK_FRONTEND_ORIGINS` before sending users to it.

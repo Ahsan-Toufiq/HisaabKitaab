@@ -23,9 +23,9 @@ export function Feedback({ error, loading, retry }: { error?: ApiError; loading?
 export function PageNav({ page, more, change }: { page: number; more: boolean; change: (page: number) => void }) {
   if (page === 1 && !more) return null;
   return <nav className="pagination" aria-label="Pagination">
-    <button className="icon-button" disabled={page === 1} onClick={() => change(page - 1)} aria-label="Previous page"><ChevronLeft size={17}/></button>
+    <button type="button" className="icon-button" disabled={page === 1} onClick={() => change(page - 1)} aria-label="Previous page"><ChevronLeft size={17}/></button>
     <span>Page {page}</span>
-    <button className="icon-button" disabled={!more} onClick={() => change(page + 1)} aria-label="Next page"><ChevronRight size={17}/></button>
+    <button type="button" className="icon-button" disabled={!more} onClick={() => change(page + 1)} aria-label="Next page"><ChevronRight size={17}/></button>
   </nav>;
 }
 

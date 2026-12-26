@@ -30,10 +30,17 @@ export async function loadLedger(db, user, id, month, { today = billingToday(), 
   const entries = await db.query(`SELECT rule_id, month::text, amount FROM hisaab_kitaab.variable_entries
     WHERE org_id=$1 AND property_id=$2 AND month BETWEEN $3 AND $4 AND rule_id=ANY($5::uuid[])`,
   [user.org_id, lease.property_id, lease.start_month, period, rules.rows.map(rule => rule.id)]);
-  const expenses = await db.query(`SELECT title, amount, month::text FROM hisaab_kitaab.expenses
-    WHERE org_id=$1 AND lease_id=$2 AND month<=$3 ORDER BY month,id`, [user.org_id, id, period]);
+  const expenses = await db.query(`SELECT title, amount, month::text,'expense' AS kind FROM hisaab_kitaab.expenses
+    WHERE org_id=$1 AND lease_id=$2 AND month<=$3
+    UNION ALL SELECT CASE WHEN title=component THEN title ELSE title||' · '||component END, amount, month::text,'shared'
+      FROM hisaab_kitaab.current_bill_shares WHERE org_id=$1 AND lease_id=$2 AND month<=$3 ORDER BY month,title`, [user.org_id, id, period]);
   const movements = await db.query(`SELECT kind, amount, month::text, note, received_on::text, created_at
-    FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<=$3 ORDER BY month,created_at,id`,
+    FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<=$3
+    UNION ALL SELECT 'supplier_credit',s.amount,date_trunc('month',s.paid_on)::date::text,
+      concat_ws(' · ',b.title,nullif(s.note,'')),s.paid_on::text,s.created_at
+      FROM hisaab_kitaab.supplier_payments s JOIN hisaab_kitaab.shared_bills b ON b.org_id=s.org_id AND b.id=s.bill_id
+      WHERE s.org_id=$1 AND s.lease_id=$2 AND s.void_reason IS NULL AND s.paid_on<($3::date+interval '1 month')
+    ORDER BY month,created_at,note`,
   [user.org_id, id, period]);
 
   const note = await db.query(`SELECT body,color FROM hisaab_kitaab.invoice_notes
@@ -55,6 +62,8 @@ export async function loadLedger(db, user, id, month, { today = billingToday(), 
 async function listStatementMonths(db, user, lease, today) {
   const result = await db.query(`SELECT DISTINCT to_char(records.month, 'YYYY-MM') AS month FROM (
       SELECT month FROM hisaab_kitaab.expenses WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT month FROM hisaab_kitaab.current_bill_shares WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT date_trunc('month',paid_on)::date FROM hisaab_kitaab.supplier_payments WHERE org_id=$1 AND lease_id=$2 AND void_reason IS NULL
       UNION ALL SELECT month FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2
       UNION ALL SELECT month FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>''
       UNION ALL SELECT month FROM hisaab_kitaab.issued_invoices WHERE org_id=$1 AND lease_id=$2

@@ -94,9 +94,10 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     [current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Opening credit' : 'Opening balance', Math.abs(current.opening)],
     ['New charges', current.charges],
     ['Payments received', current.paid],
+    ...(current.supplierCredits ? [['Paid to suppliers', current.supplierCredits]] : []),
     ...(current.adjustments ? [['Net adjustments', current.adjustments]] : []),
   ];
-  const cardHeight = 98;
+  const cardHeight = Math.max(98, 28 + summary.length * 17);
   fit(cardHeight);
   doc.rect(left, y, width, cardHeight).fill(paper);
   doc.rect(left, y, 3, cardHeight).fill(brass);
@@ -157,7 +158,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     singleLine(item.title) + (item.kind === 'shared' ? ' (shared)' : ''), item.amount,
   ]), { values: true, empty: 'No new charges for this period.' });
   section('Payments and adjustments', current.activity.map(movement => [
-    [movement.kind === 'payment' ? 'Payment received' : 'Balance adjustment', movement.received_on,
+    [movement.kind === 'payment' ? 'Payment received' : movement.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment', movement.received_on,
       movement.note && singleLine(movement.note)].filter(Boolean).join(' / '), movement.amount,
   ]), { values: true, empty: 'No payments or adjustments recorded for this period.' });
   const paragraphs = body => body.split(/\r?\n/).map(singleLine).filter(Boolean).map(line => [line]);

@@ -83,12 +83,14 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div><span>{current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Credit carried forward' : 'Opening balance'}</span><strong>{money(Math.abs(current.opening))}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
       <div><span>Payments</span><strong>{money(current.paid)}</strong></div>
+      {!!current.supplierCredits && <div><span>Paid to suppliers</span><strong>{money(current.supplierCredits)}</strong></div>}
       <div className="balance"><span>{current.balance > 0 ? 'Credit balance' : 'Amount due'} · PKR</span><strong>{money(Math.abs(current.balance))}</strong></div>
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
       <p>From {monthLabel(lease.start_month)} through {monthLabel(history[1].month)}. Amounts in PKR.</p>
       <div className="statement-row"><span>Earlier charges</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.charges, 0))}</strong></div>
       <div className="statement-row"><span>Recorded payments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.paid, 0))}</strong></div>
+      {history.slice(1).some(row => row.supplierCredits > 0) && <div className="statement-row"><span>Paid to suppliers</span><strong>{money(history.slice(1).reduce((sum,row) => sum + (row.supplierCredits || 0), 0))}</strong></div>}
       <div className="statement-row"><span>Balance adjustments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.adjustments, 0))}</strong></div>
     </details>}
     <div className="button-row statement-actions">
@@ -111,7 +113,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     <div className="line-section">
       <h3>Payments and adjustments <span>PKR</span></h3>
       {current.activity.length > 0 ? current.activity.map((row, index) => <div className="statement-row" key={index}>
-        <span>{row.kind === 'payment' ? 'Payment received' : 'Balance adjustment'}
+        <span>{row.kind === 'payment' ? 'Payment received' : row.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment'}
           <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
     </div>

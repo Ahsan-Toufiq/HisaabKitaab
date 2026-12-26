@@ -1,12 +1,16 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Live at https://hisaab-kitaab-85vr.onrender.com with API 0.2.4. Verified provisional download in mobile Chromium, updated total after entry, and byte-identical retrieval of the original.
-Verified /admin activation, sign-in and sign-out, plus account-type enforcement on both live pages.
-Redesigned A4 bills verified in production for provisional and updated statements. Local visual checks covered multi-page tables.
-Migration 004 and optional property payment settings are live. Verified saving and clearing values in mobile Chromium, a February due date, PDF instructions and the original archive.
-Migration 005 and overdue/month navigation are live. Verified partial and fully paid balances and both navigation directions in production mobile Chromium.
-Next: configure a custom domain when an owned hostname is selected.
+Migrations 006–008 and scoped runtime grants applied in production. Dani release 99a686c is deploying API 0.3.0.
+Eight automated tests passed. Desktop/mobile entry, tenant settlement, next-period reuse and the rendered PDF verified locally.
+Next: confirm the live setups endpoint, publish the static bundle and verify a complete issue/payment/reuse cycle in a temporary workspace.
+
+## Shared expenses and rebrand
+- [x] Review current workflows and present implementation plan
+- [x] Schema, allocation, settlements and statement integration
+- [x] Monthly desk, reusable setups and responsive previews
+- [~] Regression, PostgreSQL, browser and release verification
+- [x] Rename deferred at user request
 
 ## Current release
 - [x] Overdue ledger status and full statement month picker
