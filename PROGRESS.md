@@ -1,16 +1,16 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Production migrations 009–013 applied. New collections API passes an authenticated live check.
-Next: verify the updated frontend, production CNIC/PDF workflows and the four-flat demo.
+API 0.4.2 and frontend live. Migrations 009–013, 12 tests, desktop/mobile billing, CNIC uploads and turnover verified.
+Next: configure the optional custom domain once selected. Review the live demo under December 2026 → Sample · Four Flat Court → Flat 3.
 
 ## Tenant operations release
 - [x] Move-in/out, floor, deposits and identity documents
 - [x] Monthly metered rules, refunds and credits
 - [x] Ledger filters, PDF breakdown, settlement stamps and names
 - [x] PostgreSQL, browser workflows and PDF rendering
-- [~] Deployment and live verification
-- [ ] Four-flat demo and downloadable statement
+- [x] Deployment, live browser checks and fixture cleanup
+- [x] Four-flat demo and December statement (Flat 3, Sample · Mira)
 
 ## Shared expenses and rebrand
 - [x] Review current workflows and present implementation plan
