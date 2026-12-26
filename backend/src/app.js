@@ -1,3 +1,4 @@
+import metadata from '../package.json' with { type: 'json' };
 import {statementDetails,filenameFor} from './statement-details.js';
 import express from 'express';
 import cors from 'cors';
@@ -41,7 +42,7 @@ export function createHkApi({
 
   router.get('/health', async (_req, res) => {
     await pool.query('SELECT 1 FROM hisaab_kitaab.schema_migrations LIMIT 1');
-    res.json({ ok: true });
+    res.json({ ok: true, version: metadata.version });
   });
   registerAuth(router, pool, clientAddress);
   registerPlatform(router, pool);

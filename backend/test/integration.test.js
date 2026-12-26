@@ -342,6 +342,12 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     assert.equal((await upload(staff,pdf)).status,403);
     assert.equal((await upload(outsider,pdf)).status,404);
     assert.equal((await upload(admin,Buffer.from('unrecognized'))).status,422);
+    const sampleImage = await (await import('node:fs/promises')).readFile(new URL('../assets/brand-mark.png', import.meta.url));
+    assert.equal((await upload(admin,sampleImage,'image/jpeg')).status,422);
+    assert.equal((await upload(admin,sampleImage,'image/png')).status,204);
+    const imageCopy=await fetch(base+'/api/hk'+file,{headers:{Authorization:'Bearer '+admin}});
+    assert.equal(imageCopy.headers.get('content-type'),'image/jpeg');
+    assert.equal(Buffer.from(await imageCopy.arrayBuffer()).subarray(0,3).toString('hex'),'ffd8ff');
     assert.equal((await upload(admin,pdf)).status,204);
     await request(file,{token:staff,status:403});
     const savedCopy=await request(file,{token:admin});assert.notDeepEqual(savedCopy,pdf);

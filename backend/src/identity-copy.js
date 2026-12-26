@@ -31,6 +31,8 @@ async function poppler(program, args, cwd) {
 export async function identityCopy(bytes, type) {
   if (!Buffer.isBuffer(bytes)) throw invalid();
   if (type === 'image/jpeg' || type === 'image/png') {
+    const signature = type === 'image/png' ? '89504e470d0a1a0a' : 'ffd8ff';
+    if (bytes.subarray(0, signature.length / 2).toString('hex') !== signature) throw invalid();
     try {
       const { default: sharp } = await import('sharp');
       const img = sharp(bytes, { limitInputPixels: 24000000, failOn: 'warning' });
