@@ -23,7 +23,6 @@ export function UtilityRules({
 }: { view: 'rules' | 'variable' } & ScreenProps) {
   const [page, setPage] = useState(1),
     [id, select] = useState(''),
-    [newRule, create] = useState(false),
     [stop, end] = useState<Rule>();
   const token = session.token;
   const rules = useResource<Page<Rule>>(
@@ -41,7 +40,6 @@ export function UtilityRules({
   const done = () => {
     select('');
     setModify(false);
-    create(false);
     end(undefined);
     refresh();
     notify(view === 'variable' ? 'Monthly utility posted.' : 'Utility schedule updated.');
@@ -49,12 +47,7 @@ export function UtilityRules({
   return (
     <section className="line-section">
       <div className="section-heading">
-        <h3>{view === 'rules' ? 'Monthly utility rules' : 'Metered utilities'}</h3>
-        {view === 'rules' && session.user.role === 'admin' && (
-          <button className="button" onClick={() => create(true)}>
-            New monthly utility rule
-          </button>
-        )}
+        <h3>{view === 'rules' ? 'Utility schedules' : 'Metered utilities'}</h3>
       </div>
       <Feedback {...rules} retry={refresh} />
       {rules.data?.rows.map((r) => (
@@ -97,19 +90,14 @@ export function UtilityRules({
         </div>
       ))}
       <PageNav page={page} more={!!rules.data?.more} change={setPage} />
-      {(newRule || id) && (
+      {id && (
         <Dialog
-          title={
-            newRule ? 'New monthly utility rule' : modify ? 'Edit monthly split' : 'Monthly utility entry'
-          }
+          title={modify ? 'Edit monthly split' : 'Monthly utility entry'}
           close={() => {
-            create(false);
             select('');
           }}
         >
-          {newRule ? (
-            <UtilityTemplateForm token={token} month={month} done={done} />
-          ) : source.data && modify ? (
+          {source.data && modify ? (
             <UtilityTemplateForm token={token} initial={source.data} month={month} done={done} />
           ) : source.data ? (
             <BillEditor

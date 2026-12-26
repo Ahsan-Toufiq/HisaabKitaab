@@ -136,12 +136,14 @@ function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
 
 export function AuditLog({ session, revision, refresh }: ScreenProps) {
   const list = useList();
-  const result = useResource<Page<Audit>>('/audit?' + list.params, session.token, revision);
+  const [documents,setDocuments]=useState(false);
+  const result = useResource<Page<Audit>>('/audit?' + list.params + '&show='+(documents?'documents':'all'), session.token, revision);
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">Workspace administration</p><h2>Activity log</h2>
       <p>Review who changed the ledger and when.</p></div></div>
+    <div className="button-row"><SearchField value={list.search} change={list.setSearch} placeholder="Find an action, tenant, unit or month"/><label className="check"><input type="checkbox" checked={documents} onChange={e=>{setDocuments(e.target.checked);list.change(1);}}/> Issued documents only</label></div>
     <Feedback {...result} retry={refresh}/>
-    {result.data?.rows.length === 0 && <Empty title="No activity recorded"/>}
+    {result.data?.rows.length === 0 && <Empty title="No matching activity"/>}
     <div className="data-list">
       {result.data?.rows.map(event => <details key={event.id} className="audit-event"><summary>
         <ShieldCheck size={17}/><div><strong>{eventLabels[event.action] ?? event.action}</strong>

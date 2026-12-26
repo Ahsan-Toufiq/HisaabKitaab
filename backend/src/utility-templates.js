@@ -17,6 +17,7 @@ const template = z
             z.object({
               id: uuid,
               label: name,
+              calculationOnly: z.boolean().optional(),
               parent: uuid.nullable(),
               split: z.enum(['percent', 'equal']),
               targets: recipients,
@@ -61,7 +62,8 @@ export function registerTemplates(router, pool, mutation) {
       for (const m of p.meters) {
         if (seen.has(m.id) || (m.parent && !seen.has(m.parent)))
           throw new HttpError(422, 'Check the meter connections.');
-        if (!m.targets.length && !p.meters.some((child) => child.parent === m.id))
+        if (m.calculationOnly && m.targets.length) throw new HttpError(422,'Clear recipients for a calculation-only meter.');
+        if (!m.calculationOnly && !m.targets.length && !p.meters.some((child) => child.parent === m.id))
           throw new HttpError(422, 'Choose who pays for ' + m.label + '.');
         seen.add(m.id);
         split(m.targets, m.split);

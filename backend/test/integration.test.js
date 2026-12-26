@@ -335,6 +335,25 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     await post(dep,admin,{kind:'returned',amount:40000,on:'2025-02-10'},201,randomUUID());
     assert.equal((await request(dep,{token:admin})).events.length,2);
     const pdf=await post(path+'/invoice?month=2025-01',admin,undefined,200);
+    await post(dep,admin,{kind:'increased',amount:100000,on:'2025-02-09'},201,randomUUID());
+    await post(dep,admin,{kind:'deducted',amount:12000,on:'2025-02-10'},422,randomUUID());
+    await post(dep,admin,{kind:'deducted',amount:12000,on:'2025-02-10',note:'Lock replacement'},201,randomUUID());
+    const register=await request(dep,{token:admin});
+    assert.equal(register.agreed,300000);
+    assert.equal(register.increases.length,1);
+    assert.equal(register.events.length,3);
+    await request(dep,{token:aliceToken,status:404});
+    const occupancy=await request('/properties/'+prop.id+'/occupancies?q=former',{token:admin});
+    assert.equal(occupancy.rows[0].arrival,'2025-01-10');
+    assert.equal((await request('/properties/'+prop.id+'/occupancies',{token:outsider})).rows.length,0);
+    const docs=await request('/audit?show=documents&q=Former',{token:admin});
+    assert.ok(docs.rows.length && docs.rows.every(e=>e.action==='invoice.issued'));
+    const agreement=path+'/agreements/agreement';
+    const uploadAgreement=await fetch(base+'/api/hk'+agreement,{method:'PUT',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/pdf'},body:pdf});
+    assert.equal(uploadAgreement.status,204);
+    await request(agreement,{token:admin});
+    await request(agreement,{token:aliceToken,status:403});
+    await request(agreement,{token:outsider,status:404});
     const file=path+'/cnic/document';
     async function upload(token,data,type='application/pdf'){
       return fetch(base+'/api/hk'+file,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':type},body:data});
@@ -425,6 +444,21 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     assert.deepEqual(march.parts[0].targets,[targets[1]]);
   });
 
+  await t.test('combined supplier periods block overlapping bills and managed credits exclude privately settled usage',async()=>{
+    const target={unit:a.id,weight:1};
+    const meters=[{id:randomUUID(),label:'Private',parent:null,split:'equal',calculationOnly:true,targets:[],opening:0,closing:60000},
+      {id:randomUUID(),label:'Pump',parent:null,split:'equal',targets:[target],opening:0,closing:40000}];
+    const part={label:'Units',method:'meter',amount:700000,meters};
+    const rule=await post('/utility-templates',admin,{propertyId:property.id,title:'Bulk electricity',start:'2026-01',occupiedOnly:false,parts:[part]},201,randomUUID());
+    const bill={propertyId:property.id,title:'Bulk electricity',month:'2026-04',serviceStart:'2026-01',ruleId:rule.id,total:700000,parts:[part]};
+    const confirm=async body=>({...body,confirmation:(await post('/shared-bills/preview',admin,body,200)).confirmation});
+    const posted=await post('/shared-bills',admin,await confirm(bill),201,randomUUID());
+    const detail=await request('/shared-bills/'+posted.id,{token:admin});
+    assert.equal(detail.managedTotal,280000);
+    await post('/shared-bills/'+posted.id+'/payments',admin,{amount:700000,paidOn:'2026-04-01',payer:'landlord'},422,randomUUID());
+    await post('/shared-bills',admin,await confirm({...bill,month:'2026-02',serviceStart:'2026-02'}),409,randomUUID());
+    assert.ok(!(await request('/utility-rules?view=due&month=2026-02',{token:admin})).rows.some(r=>r.ruleId===rule.id));
+  });
   await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
   await request('/me', { token: aliceToken, status: 401 });
   await request('/me', { token: outsider });

@@ -8,7 +8,7 @@ import { HttpError } from './errors.js';
 
 const run = promisify(execFile);
 const invalid = () =>
-  new HttpError(422, 'Choose a readable CNIC image or an unlocked PDF of up to four pages.');
+  new HttpError(422, 'Choose a readable image or unlocked PDF within the document limits.');
 async function poppler(program, args, cwd) {
   try {
     return await run(
@@ -28,7 +28,7 @@ async function poppler(program, args, cwd) {
   }
 }
 
-export async function identityCopy(bytes, type) {
+export async function identityCopy(bytes, type, maximumPages = 4) {
   if (!Buffer.isBuffer(bytes)) throw invalid();
   if (type === 'image/jpeg' || type === 'image/png') {
     const signature = type === 'image/png' ? '89504e470d0a1a0a' : 'ffd8ff';
@@ -55,7 +55,7 @@ export async function identityCopy(bytes, type) {
     await writeFile(join(dir, 'input.pdf'), bytes, { mode: 0o600 });
     const { stdout } = await poppler('pdfinfo', ['input.pdf'], dir);
     const pages = Number(/^Pages:\s+(\d+)/m.exec(stdout)?.[1]);
-    if (!pages || pages > 4 || /^Encrypted:\s+yes/im.test(stdout)) throw invalid();
+    if (!pages || pages > maximumPages || /^Encrypted:\s+yes/im.test(stdout)) throw invalid();
     await poppler(
       'pdftoppm',
       ['-jpeg', '-scale-to', '1800', '-jpegopt', 'quality=85', 'input.pdf', 'page'],
@@ -69,7 +69,7 @@ export async function identityCopy(bytes, type) {
       doc.once('error', reject);
     });
     for (let i = 1; i <= pages; i++) {
-      const jpg = await readFile(join(dir, 'page-' + i + '.jpg'));
+      const jpg = await readFile(join(dir, 'page-' + String(i).padStart(String(pages).length, '0') + '.jpg'));
       const { width, height } = doc.openImage(jpg);
       doc.addPage({ size: [width * 0.5, height * 0.5], margin: 0 }).image(jpg, 0, 0, { width: width * 0.5 });
     }

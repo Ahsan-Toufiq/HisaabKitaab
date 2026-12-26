@@ -1,3 +1,5 @@
+import {DepartureFields} from './lease-fields';
+import { TenancyFinance } from './tenancy-finance';
 import { emptyFilters, LedgerFilters } from './ledger-filters';
 import { useState } from 'react';
 import { ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
@@ -74,6 +76,12 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
   const { lease, current, history, note, dueDate, paymentInstructions, overdue, statementMonths } = result.data;
   const months = [...new Set([month, ...(statementMonths ?? history.map(row => row.month))])].sort().reverse();
+  const trace = [];
+  for (const row of history.slice(1)) {
+    if (!current.opening || Math.sign(row.balance)!==Math.sign(current.opening)) break;
+    trace.push(row);
+    if (Math.sign(row.opening)!==Math.sign(current.opening)) break;
+  }
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
@@ -97,12 +105,14 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div className="balance"><span>{current.balance > 0 ? 'Credit balance' : 'Amount due'} · PKR</span><strong>{money(Math.abs(current.balance))}</strong></div>
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
-      <p>From {monthLabel(lease.start_month)} through {monthLabel(history[1].month)}. Amounts in PKR.</p>
-      <div className="statement-row"><span>Earlier charges</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.charges, 0))}</strong></div>
-      <div className="statement-row"><span>Recorded payments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.paid, 0))}</strong></div>
-      {history.slice(1).some(row => row.supplierCredits > 0) && <div className="statement-row"><span>Paid to suppliers</span><strong>{money(history.slice(1).reduce((sum,row) => sum + (row.supplierCredits || 0), 0))}</strong></div>}
-      <div className="statement-row"><span>Balance adjustments</span><strong>{money(history.slice(1).reduce((sum,row) => sum + row.adjustments, 0))}</strong></div>
+      {trace.length ? <>
+        <p>{current.opening<0?'Outstanding since':'Credit since'} {monthLabel(trace[trace.length-1].month)}{trace.length>1 && ' through '+monthLabel(trace[0].month)}.</p>
+        {trace.map(row=><button key={row.month} className="statement-row trace-month" onClick={()=>setMonth(row.month)}>
+          <span>{monthLabel(row.month)}<small>Charges {money(row.charges)} · Payments {money(row.paid+row.supplierCredits)}{row.adjustments ? ' · Adjustments '+money(row.adjustments) : ''}</small></span>
+          <strong>{money(Math.abs(row.balance))} ↗</strong></button>)}
+      </> : <p>The previous month closed with a zero balance.</p>}
     </details>}
+    {user.role === 'resident' && <TenancyFinance readOnly id={id} token={session.token} revision={revision} refresh={refresh}/>}
     <div className="button-row statement-actions">
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Charge or refund</button>}
@@ -113,6 +123,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div>The PDF shows recorded entries and marks these totals as provisional.</div>
       {current.missing.length > 0 && <div>Awaiting {current.missing.join(', ')}.</div>}
       {current.earlierMissing > 0 && <div>{current.earlierMissing} outstanding {current.earlierMissing === 1 ? 'entry affects' : 'entries affect'} the opening balance.</div>}
+      {Boolean(current.earlierMissing) && <details><summary>Months with missing entries</summary>{result.data.pendingMonths?.filter(p=>p.month<month).map(p=><button key={p.month} className="statement-row trace-month" onClick={()=>setMonth(p.month)}>{monthLabel(p.month)}<span>{p.entries.join(', ')}</span></button>)}</details>}
     </div>}
     <div className="line-section">
       <h3><ReceiptText size={17}/> Itemized charges <span>PKR</span></h3>
@@ -159,7 +170,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
         } else if (action === 'rent') {
           await save(path + '/rent', session.token, 'POST', { month: value(form, 'effective'), amount: amount(form) });
         } else {
-          await save(path, session.token, 'PATCH', { end: value(form, 'effective'),moveOut:value(form,'moveOut'),utilities:value(form,'utilities') });
+          await save(path, session.token, 'PATCH', { end: value(form, 'end'),moveOut:value(form,'moveOut'),utilities:value(form,'utilities') });
         }
         setAction(undefined); refresh(); notify('Ledger updated.');
       }}>
@@ -177,10 +188,10 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
           <button type="button" className="text-button" disabled={count >= 30} onClick={() => setCount(count + 1)}><Plus size={15}/> Add another charge</button>
         </> : <>
           {(action === 'payment' || action === 'adjustment') && <p className="quiet">{monthLabel(month)} · {lease.resident}</p>}
-          {(action === 'rent' || action === 'end') && <Label title={action === 'end' ? 'Last billed month' : 'Effective month'}>
+          {action === 'rent' && <Label title="Effective month">
             <input type="month" name="effective" defaultValue={month} min={lease.start_month.slice(0, 7)} max={lease.end_month?.slice(0, 7)} required/>
           </Label>}
-          {action==='end' && <><Label title="Move-out date"><input type="date" name="moveOut" required/></Label><Label title="New utility charges for the move-out month"><select name="utilities"><option value="outgoing">Departing tenant</option><option value="property">Landlord covers</option><option value="incoming">Next occupying tenant</option></select></Label></>}
+          {action==='end' && <DepartureFields month={month} start={lease.start_month}/>}
           {action==='adjustment' && <Label title="Effect on tenant bill"><select name="effect"><option value="reduce">Reduce amount owed</option><option value="increase">Increase amount owed</option></select></Label>}
           {action!=='end' && <MoneyField/>}
           {action==='payment' && <Label title="Payment method"><select name="method"><option value="">Unspecified</option><option>Cash</option><option>Bank</option><option>Cheque</option><option>Other</option></select></Label>}

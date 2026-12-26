@@ -34,6 +34,7 @@ export function UtilityTemplateForm({
                 method: p.method,
                 meters: p.meters.map((m) => ({
                   id: m.id,
+                  calculationOnly: m.calculationOnly,
                   label: m.label,
                   parent: m.parent,
                   split: m.weighted ? 'percent' : 'equal',

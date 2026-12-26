@@ -26,6 +26,7 @@ export type Statement = {
 };
 export type Ledger = {
   stamp:{label:string;date:string|null};overdue: boolean;
+  pendingMonths?: {month:string;entries:string[]}[];
   statementMonths: string[];
   dueDate: string | null;
   paymentInstructions: string;

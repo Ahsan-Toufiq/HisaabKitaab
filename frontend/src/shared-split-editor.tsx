@@ -265,7 +265,15 @@ export function SplitEditor({
                       </details>
                     </>
                   )}
-                  <label className="meter-percent">
+                  <Label title="Use of this meter">
+                    <select value={m.calculationOnly ? 'rate' : 'charge'} onChange={e => patchMeter(i, {
+                      calculationOnly: e.target.value === 'rate', targets: [], weighted: false
+                    })}>
+                      <option value="charge">Allocate cost to recipients</option>
+                      <option value="rate">Calculation only · exclude cost from bills</option>
+                    </select>
+                  </Label>
+                  {!m.calculationOnly && <><label className="meter-percent">
                     <input
                       type="checkbox"
                       checked={m.weighted}
@@ -279,7 +287,7 @@ export function SplitEditor({
                     rows={m.targets}
                     weighted={m.weighted}
                     change={(targets) => patchMeter(i, { targets })}
-                  />
+                  /></>}
                 </div>
               ))}
               <button

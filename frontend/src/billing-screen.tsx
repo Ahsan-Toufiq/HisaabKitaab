@@ -1,3 +1,4 @@
+import { UtilityTemplateForm } from './utility-template-form';
 import {UtilityRules} from './utility-rules';
 import { SharedExpenses } from './shared-expenses';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
   const [mode, setMode] = useState<'variable' | 'rules'>('variable');
   const [page, setPage] = useState(1);
   const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge }>();
+  const [ruleType, setRuleType] = useState('amount');
   const token = session.token;
   const admin = session.user.role === 'admin';
   const result = useResource<Page<Charge>>('/charges?' + new URLSearchParams({ month, mode, page: String(page) }), token, revision);
@@ -17,14 +19,14 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">{monthLabel(month)}</p><h2>Billing desk</h2>
       <p>Enter utility amounts and manage scheduled charges.</p></div>
-      {admin && <button className="button primary" onClick={() => open({ kind: 'new' })}><Plus size={16}/> New charge rule</button>}
+      {admin && <button className="button primary" onClick={() => { setRuleType('amount'); open({ kind: 'new' }); }}><Plus size={16}/> New charge rule</button>}
     </div>
     <div className="segmented" aria-label="Billing views">
       <button aria-pressed={mode === 'variable'} onClick={() => { setMode('variable'); setPage(1); }}><ReceiptText size={16}/> Monthly entries</button>
       <button aria-pressed={mode === 'rules'} onClick={() => { setMode('rules'); setPage(1); }}><CalendarDays size={16}/> Charge rules</button>
     </div>
     <Feedback {...result} retry={refresh}/>
-    {result.data?.rows.length === 0 && <Empty title={mode === 'variable' ? 'No variable charges scheduled' : 'No charge rules yet'}>
+    {result.data?.rows.length === 0 && <Empty title={mode === 'variable' ? 'No variable charges scheduled' : 'No fixed or variable amount rules'}>
       {mode === 'variable' ? 'Variable utilities scheduled for this month will appear here.' : 'Add a fixed or variable charge for one or more units.'}
     </Empty>}
     <div className="data-list">
@@ -44,7 +46,11 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
     <UtilityRules key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
     {mode==='variable' && <SharedExpenses key={month} {...{session,month,revision,refresh,notify}}/>}
     {edit?.kind === 'new' && <Dialog title="New charge rule" close={() => open(undefined)}>
-      <RuleForm token={token} month={month} done={() => done('Charge rule added.')}/>
+      <Label title="Rule type"><select value={ruleType} onChange={e=>setRuleType(e.target.value)}>
+        <option value="amount">Fixed or variable amount</option><option value="utility">Shared utility or metered bill</option>
+      </select></Label>
+      {ruleType === 'utility' ? <UtilityTemplateForm token={token} month={month} done={()=>done('Monthly utility rule added.')}/> :
+        <RuleForm token={token} month={month} done={() => done('Charge rule added.')}/>}
     </Dialog>}
     {edit?.kind === 'entry' && <Dialog title={edit.charge.title} close={() => open(undefined)}>
       <EditForm submit={async form => {

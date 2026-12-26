@@ -1,8 +1,16 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-API 0.4.2 and frontend live. Migrations 009–013, 12 tests, desktop/mobile billing, CNIC uploads and turnover verified.
-Next: configure the optional custom domain once selected. Review the live demo under December 2026 → Sample · Four Flat Court → Flat 3.
+0.5 release candidate. Migrations 014–015, 14 local tests, browser workflows and a one-page four-flat PDF verified.
+Next: deploy backend and SPA, apply the audited demo correction and verify live workflows.
+
+## Invoice and workflow revisions
+- [x] Tabular PDF, signed totals, seals and deposit activity only
+- [~] Calculation-only meters and managed payments; demo correction pending
+- [x] Deposit increases, deductions, resident register and private lease agreement
+- [x] Property history, activity search, floor choices, move-out defaults and arrears trace
+- [x] Combined reading periods, overlap protection and missing-month links
+- [ ] Production and corrected demo verification
 
 ## Tenant operations release
 - [x] Move-in/out, floor, deposits and identity documents

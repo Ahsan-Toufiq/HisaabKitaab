@@ -16,7 +16,9 @@ const meter = z.object({
   id: uuid,
   parent: uuid.nullable(),
   label: name,
-  openedOn:date.optional(),closedOn:date.optional(),
+  calculationOnly: z.boolean().optional(),
+  openedOn: date.optional(),
+  closedOn: date.optional(),
   opening: reading,
   closing: reading,
   split: z.enum(['equal', 'percent']).default('equal'),
@@ -31,7 +33,9 @@ export const billInput = z.object({
   title: name,
   propertyId: uuid,
   month,
-  occupiedOnly:z.boolean().default(false),total: cents.min(1),
+  serviceStart: month.optional(),
+  occupiedOnly: z.boolean().default(false),
+  total: cents.min(1),
   parts: z.array(component).min(1).max(30),
 });
 const invalid = (message) => {
@@ -46,11 +50,12 @@ function weights(targets, method) {
   return targets.map((t) => ({ unit_id: t.unit, weight: method === 'equal' ? 1 : t.weight }));
 }
 
-function metered(part) {
+export function meterBuckets(part) {
   const buckets = new Map();
   for (const m of part.meters) {
     if (buckets.has(m.id)) invalid('Each meter needs a unique identifier.');
-    if(m.openedOn && m.closedOn && m.closedOn<m.openedOn) invalid('The closing reading date precedes the opening date.');
+    if (m.openedOn && m.closedOn && m.closedOn < m.openedOn)
+      invalid('The closing reading date precedes the opening date.');
     const used = m.closing - m.opening;
     if (used < 0) invalid(m.label + ' closes below its opening reading.');
     if (m.parent) {
@@ -59,8 +64,10 @@ function metered(part) {
       parent.remaining -= used;
       if (parent.remaining < 0) invalid(parent.label + ' has less usage than its sub-meters combined.');
     }
-    const targets = weights(m.targets, m.split ?? 'equal');
-    buckets.set(m.id, { label: m.label, remaining: used, targets });
+    if (m.calculationOnly && m.targets.length)
+      invalid('A calculation-only meter cannot have bill recipients.');
+    const targets = m.calculationOnly ? [] : weights(m.targets, m.split ?? 'equal');
+    buckets.set(m.id, { label: m.label, remaining: used, targets, calculationOnly: m.calculationOnly });
   }
   const consuming = [...buckets].filter(([, b]) => b.remaining > 0);
   if (!consuming.length) invalid('Enter some usage or split the standing charge separately.');
@@ -68,8 +75,14 @@ function metered(part) {
     part.amount,
     consuming.map(([id, b]) => ({ unit_id: id, weight: b.remaining })),
   );
+  return { consuming, amounts };
+}
+
+function metered(part) {
+  const { consuming, amounts } = meterBuckets(part);
   const totals = new Map();
   for (const [id, b] of consuming) {
+    if (b.calculationOnly) continue;
     if (!b.targets.length) invalid('Choose who covers the remaining usage on ' + b.label + '.');
     for (const [unit, share] of allocate(amounts.get(id), b.targets))
       totals.set(unit, (totals.get(unit) ?? 0) + share);

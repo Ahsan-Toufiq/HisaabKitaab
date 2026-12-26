@@ -2,6 +2,7 @@ export type Target = { unit: string; weight: number };
 export type Meter = {
   id: string;
   parent: string | null;
+  calculationOnly?: boolean;
   split: 'equal' | 'percent';
   label: string;
   openedOn?:string;closedOn?:string;
@@ -24,6 +25,8 @@ export type Bill = {
   property: string;
   total: number;
   paid: number;
+  managedTotal: number;
+  serviceStart?: string;
 };
 export type Share = { recipient: string; component: string; amount: number };
 export type Detail = Bill & {
@@ -43,6 +46,7 @@ export type DraftTarget = { unit: string; percent: string };
 export type DraftMeter = {
   id: string;
   parent: string | null;
+  calculationOnly?: boolean;
   label: string;
   openedOn?:string;closedOn?:string;
   opening: string;

@@ -33,8 +33,8 @@ type Editor = { kind: 'new' } | { kind: 'edit' | 'reuse'; bill: Detail };
 const status = (bill: Bill) =>
   bill.cancelledReason
     ? 'Cancelled'
-    : bill.paid === bill.total
-      ? 'Supplier paid'
+    : bill.paid === bill.managedTotal
+      ? bill.managedTotal<bill.total ? 'Managed share settled' : 'Supplier paid'
       : bill.paid
         ? 'Partly paid'
         : 'Supplier unpaid';
@@ -80,6 +80,8 @@ export function BillEditor({
         ? source!.month
         : month,
   );
+  const [coverage,setCoverage]=useState(editing ? source?.serviceStart ?? '' : '');
+  const gap=source && !fresh && !editing && period>nextMonth(source.month);
   const [quick, setQuick] = useState(!fresh && editor.kind === 'reuse');
   const [occupiedOnly, setOccupiedOnly] = useState(source?.occupiedOnly ?? false);
   const [title, setTitle] = useState(source?.title ?? '');
@@ -94,7 +96,7 @@ export function BillEditor({
       editingId: editing ? source!.id : undefined,
       occupiedOnly,
       propertyId: property,
-      month: period,
+      month: period, serviceStart:coverage || undefined,
       title: title.trim(),
       total: billTotal,
       parts: prepareParts(parts, title, billTotal),
@@ -132,6 +134,7 @@ export function BillEditor({
           <strong>{money(scaled(total, 2, 'amount'))}</strong>
         </div>
         <h3>Allocation preview</h3>
+        <p>Managed portion · PKR {money(preview.shares.reduce((sum, row) => sum + row.amount, 0))}</p>
         <Shares rows={preview.shares} />
         <p className="quiet">
           Posting adds these charges to the selected month. Record supplier payments separately when paid.
@@ -176,7 +179,7 @@ export function BillEditor({
             required
             disabled={editing || fresh}
             onChange={(e) => {
-              setPeriod(e.target.value);
+              setPeriod(e.target.value); setCoverage('');
               if (source && !editing)
                 setParts(
                   parts.map((p) => ({
@@ -197,6 +200,13 @@ export function BillEditor({
           />
         </Label>
       </div>
+      {gap && <div className="notice">Last posted readings came from {monthLabel(source.month)}.
+        <button type="button" className="text-button" onClick={()=>{
+          setCoverage(nextMonth(source.month));
+          setParts(draftParts(source.parts,true,true));
+        }}>Use last readings for one combined bill</button></div>}
+      {(gap || editing && source?.recurring) && <Label title="First month covered" hint="The full supplier amount is posted once, using the billing month’s split.">
+        <input type="month" max={period} value={coverage || period} onChange={e=>setCoverage(e.target.value)}/></Label>}
       {editor.kind === 'reuse' && (
         <button className="text-button" type="button" onClick={() => setQuick(!quick)}>
           {quick ? 'Change split or opening readings' : 'Return to monthly readings'}
@@ -267,7 +277,7 @@ function Settlement({ bill, token, done }: { bill: Bill; token: string; done: ()
       }}
     >
       <p className="quiet">
-        {bill.title} · PKR {money(bill.total - bill.paid)} still payable
+        {bill.title} · PKR {money(bill.managedTotal - bill.paid)} managed amount still payable
       </p>
       <Label title="Who paid the supplier?">
         <select value={payer} onChange={(e) => setPayer(e.target.value)}>
@@ -297,7 +307,7 @@ function Settlement({ bill, token, done }: { bill: Bill; token: string; done: ()
         </>
       )}
       <div className="field-pair">
-        <MoneyField initial={((bill.total - bill.paid) / 100).toFixed(2)} />
+        <MoneyField initial={((bill.managedTotal - bill.paid) / 100).toFixed(2)} />
         <Label title="Date paid">
           <input type="date" name="paidOn" required max={today()} defaultValue={today()} />
         </Label>
@@ -344,12 +354,12 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
     <div className="shared-desk">
       <div className="expense-toolbar">
         <div>
-          <h3>Shared expenses</h3>
-          <p className="quiet">Distribute a supplier bill and track who paid it.</p>
+          <h3>Posted supplier bills</h3>
+          <p className="quiet">Review allocations and record supplier payments.</p>
         </div>
         {can(session.user, 'billing') && (
           <button className="button primary" onClick={() => setEditor({ kind: 'new' })}>
-            <Plus size={16} /> Add shared expense
+            <Plus size={16} /> Add one-time bill
           </button>
         )}
       </div>
@@ -452,8 +462,8 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
                     <strong>{money(bill.total)}</strong>
                   </div>
                   <div>
-                    <span>{bill.cancelledReason ? 'Cancelled' : 'Still payable · PKR'}</span>
-                    <strong>{money(bill.cancelledReason ? 0 : bill.total - bill.paid)}</strong>
+                    <span>{bill.cancelledReason ? 'Cancelled' : 'Managed amount payable · PKR'}</span>
+                    <strong>{money(bill.cancelledReason ? 0 : bill.managedTotal - bill.paid)}</strong>
                   </div>
                 </div>
               </div>
@@ -463,7 +473,7 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
                 </button>
               )}
               <div className="button-row">
-                {!bill.cancelledReason && can(session.user, 'payments') && bill.paid < bill.total && (
+                {!bill.cancelledReason && can(session.user, 'payments') && bill.paid < bill.managedTotal && (
                   <button className="button primary" onClick={() => setPayment(true)}>
                     Record supplier payment
                   </button>

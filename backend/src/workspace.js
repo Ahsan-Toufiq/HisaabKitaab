@@ -316,12 +316,28 @@ export function registerWorkspace(router, pool) {
     return { event: 'user.reinvited', details: { id }, response: { code: await invite(db, id) } };
   });
 
+  router.get('/properties/:id/occupancies', async (req,res) => {
+    requireAccess(req.user,'read');
+    const {page,q}=paging.parse(req.query);
+    const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,
+        coalesce(l.move_in::text,to_char(l.start_month,'YYYY-MM')) AS arrival,
+        coalesce(l.move_out::text,to_char(l.end_month,'YYYY-MM')) AS departure
+      FROM hisaab_kitaab.leases l JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id
+      WHERE l.org_id=$1 AND l.property_id=$2 AND strpos(lower(l.resident||' '||u.label),lower($3))>0
+      ORDER BY coalesce(l.move_in,l.start_month) DESC,u.label,l.id LIMIT 26 OFFSET $4`,
+      [req.user.org_id,uuid.parse(req.params.id),q,(page-1)*25]);
+    res.json({rows:result.rows.slice(0,25), more:result.rowCount>25});
+  });
+
   router.get('/audit', async (req, res) => {
     requireAccess(req.user, 'admin');
-    const { page } = paging.parse(req.query);
+    const documents = z.enum(['all','documents']).default('all').parse(req.query.show);
+    const { page,q } = paging.parse(req.query);
     const result = await pool.query(`SELECT a.id,a.action,a.details,a.created_at,u.name AS actor FROM hisaab_kitaab.audit_events a
-      JOIN hisaab_kitaab.users u ON u.id=a.actor_id WHERE a.org_id=$1 ORDER BY a.id DESC LIMIT 26 OFFSET $2`,
-    [req.user.org_id, (page - 1) * 25]);
+      JOIN hisaab_kitaab.users u ON u.id=a.actor_id WHERE a.org_id=$1 AND ($3='all' OR a.action='invoice.issued')
+      AND strpos(lower(concat_ws(' ',replace(a.action,'.',' '),u.name,a.details->>'resident',a.details->>'unit',a.details->>'month',a.details->>'title',a.details->>'property',a.details->>'filename')),lower($4))>0
+      ORDER BY a.id DESC LIMIT 26 OFFSET $2`,
+    [req.user.org_id, (page - 1) * 25,documents,q]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
 }

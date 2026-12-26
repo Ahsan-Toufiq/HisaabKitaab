@@ -1,3 +1,4 @@
+import { meterBuckets } from './shared-allocation.js';
 import { allocate } from './billing.js';
 import { required } from './errors.js';
 
@@ -41,12 +42,12 @@ export async function statementDetails(db, org, lease, period) {
     ]),
   );
   const deposits = await db.query(
-    `SELECT kind,amount,occurred_on::text FROM hisaab_kitaab.deposit_events WHERE org_id=$1 AND lease_id=$2
+    `SELECT kind,amount,note,occurred_on::text FROM hisaab_kitaab.deposit_events WHERE org_id=$1 AND lease_id=$2
     AND occurred_on<($3::date+interval '1 month') ORDER BY occurred_on,created_at`,
     [org, lease.id, period],
   );
   const bills = await db.query(
-    `SELECT b.title,b.month::text,b.total,coalesce(b.applied_recipe,b.recipe) AS parts,sum(s.amount) AS share
+    `SELECT b.title,b.month::text,b.service_start::text,b.total,coalesce(b.applied_recipe,b.recipe) AS parts,sum(s.amount) AS share
     FROM hisaab_kitaab.allocated_shares s JOIN hisaab_kitaab.shared_bills b ON b.org_id=s.org_id AND b.id=s.bill_id
     WHERE s.org_id=$1 AND s.lease_id=$2 AND s.month=$3 GROUP BY b.id ORDER BY b.title,b.id`,
     [org, lease.id, period],
@@ -54,66 +55,22 @@ export async function statementDetails(db, org, lease, period) {
   return { ...identity, deposits: deposits.rows, bills: bills.rows };
 }
 
-export function utilityLines(bill, unit) {
-  const currency = (n) =>
-    (Number(n) / 100).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const lines = [
-    bill.title + ' · ' + bill.month.slice(0, 7) + ' · Supplier bill PKR ' + currency(bill.total),
-  ];
-  for (const part of bill.parts) {
-    if (part.method !== 'meter') {
-      const t = part.targets.find((t) => t.unit === unit);
-      if (t)
-        lines.push(
-          part.label +
-            ' · ' +
-            (part.method === 'equal'
-              ? '1 of ' + part.targets.length + ' equal shares'
-              : t.weight / 100 + '%') +
-            ' of PKR ' +
-            currency(part.amount),
-        );
-      continue;
-    }
-    const residual = part.meters
-      .map((m) => ({
-        unit_id: m.id,
-        weight:
-          m.closing -
-          m.opening -
-          part.meters.filter((c) => c.parent === m.id).reduce((s, c) => s + c.closing - c.opening, 0),
-      }))
-      .filter((m) => m.weight > 0);
-    const usage = residual.reduce((s, m) => s + m.weight, 0) / 1000;
-    const portions = allocate(part.amount, residual);
-    lines.push(
-      part.label + ' · ' + usage + ' units · PKR ' + (part.amount / 100 / usage).toFixed(4) + ' per unit',
-    );
-    for (const m of part.meters) {
-      const basis = m.targets.find((t) => t.unit === unit);
-      const meterCost = portions.get(m.id) ?? 0;
-      const share = basis ? allocate(meterCost, m.targets.map((t) => ({
-        unit_id: t.unit, weight: m.split === 'percent' ? t.weight : 1
-      }))).get(unit) : 0;
-      lines.push(
-        m.label +
-          ' · ' +
-          (m.openedOn ? m.openedOn + ' ' : 'Opening ') +
-          m.opening / 1000 +
-          ' to ' +
-          (m.closedOn ? m.closedOn + ' ' : 'Closing ') +
-          m.closing / 1000 +
-          ' · ' +
-          (m.closing - m.opening) / 1000 +
-          ' used · allocated PKR ' +
-          currency(meterCost) +
-          (basis
-            ? ' · Your split ' +
-              (m.split === 'percent' ? basis.weight / 100 + '%' : '1 of ' + m.targets.length) + ' · PKR ' + currency(share)
-            : ''),
-      );
-    }
-  }
-  lines.push('Your charge · PKR ' + currency(bill.share));
-  return lines.map((line) => [line]);
+export function meterBreakdown(part, unit) {
+  const { consuming, amounts: portions } = meterBuckets(part);
+  const usage = consuming.reduce((sum, [, bucket]) => sum + bucket.remaining, 0) / 1000;
+  const rows = part.meters.map((meter) => {
+    const cost = portions.get(meter.id) ?? 0;
+    const weights = meter.targets.map((t) => ({
+      unit_id: t.unit,
+      weight: meter.split === 'percent' ? t.weight : 1,
+    }));
+    const target = meter.targets.find((t) => t.unit === unit);
+    const fraction = target
+      ? meter.split === 'percent'
+        ? target.weight / 100 + '%'
+        : '1 of ' + weights.length
+      : '—';
+    return { meter, cost, fraction, share: target ? allocate(cost, weights).get(unit) : 0 };
+  });
+  return { usage, rate: usage ? part.amount / 100 / usage : 0, rows };
 }

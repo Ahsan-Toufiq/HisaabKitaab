@@ -31,7 +31,7 @@ export async function ledgerInputs(db, org, month, leases) {
  LEFT JOIN LATERAL (SELECT b.title,b.recipe,b.month FROM hisaab_kitaab.shared_bills b WHERE b.org_id=sc.org_id AND b.property_id=sc.property_id AND b.series_id=sc.series_id AND b.month<=period ORDER BY (b.cancelled_reason IS NULL) DESC,b.month DESC,b.id LIMIT 1) source ON true
  LEFT JOIN LATERAL(SELECT r.template,r.title,r.effective_month FROM hisaab_kitaab.utility_revisions r WHERE r.org_id=sc.org_id AND r.series_id=sc.series_id AND r.effective_month<=period ORDER BY r.effective_month DESC LIMIT 1) rev ON true
  WHERE sc.org_id=l.org_id AND sc.property_id=l.property_id AND jsonb_path_exists(CASE WHEN rev.effective_month>=coalesce(source.month,'1900-01-01') THEN rev.template ELSE coalesce(source.recipe,sc.template) END,'$[*].**.targets[*] ? (@.unit == $unit)',jsonb_build_object('unit',l.unit_id::text))
- AND NOT EXISTS (SELECT 1 FROM hisaab_kitaab.shared_bills posted WHERE posted.org_id=sc.org_id AND posted.series_id=sc.series_id AND posted.month=period AND posted.cancelled_reason IS NULL)) q) AS pending
+ AND NOT EXISTS (SELECT 1 FROM hisaab_kitaab.shared_bills posted WHERE posted.org_id=sc.org_id AND posted.series_id=sc.series_id AND period BETWEEN coalesce(posted.service_start,posted.month) AND posted.month AND posted.cancelled_reason IS NULL)) q) AS pending
     FROM hisaab_kitaab.leases l WHERE l.org_id=$1 AND l.id=ANY($3::uuid[])`,
     [org, month, leases],
   );

@@ -9,7 +9,9 @@ import { billingToday } from './billing.js';
 
 export function registerTenantAssets(router, pool, mutation) {
   router.get('/leases/:id/deposit', async (req, res) => {
-    requireAccess(req.user, 'admin');
+    const resident = req.user.role === 'resident';
+    requireAccess(req.user, resident ? 'resident' : 'admin');
+    if (resident && req.params.id !== req.user.lease_id) throw new HttpError(404, 'Lease not found.');
     const params = [req.user.org_id, uuid.parse(req.params.id)];
     const lease = required(
       await pool.query(
@@ -21,7 +23,16 @@ export function registerTenantAssets(router, pool, mutation) {
       'SELECT kind,amount,occurred_on::text,note FROM hisaab_kitaab.deposit_events WHERE org_id=$1 AND lease_id=$2 ORDER BY occurred_on,created_at',
       params,
     );
-    res.json({ ...lease, events: events.rows });
+    const increases = events.rows.filter((e) => e.kind === 'increased');
+    const agreed =
+      Number(lease.agreed) +
+      increases.filter((e) => e.occurred_on <= billingToday()).reduce((s, e) => s + Number(e.amount), 0);
+    res.json({
+      agreed,
+      initial: lease.agreed,
+      increases,
+      events: events.rows.filter((e) => e.kind !== 'increased'),
+    });
   });
   mutation(
     router,
@@ -30,14 +41,19 @@ export function registerTenantAssets(router, pool, mutation) {
     '/leases/:id/deposit',
     'admin',
     z.object({
-      kind: z.enum(['received', 'returned']),
+      kind: z.enum(['received', 'returned', 'increased', 'deducted']),
       amount: cents.min(1),
       on: date,
       note: note.default(''),
     }),
     async (db, org, b, id) => {
-      required(await db.query('SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2', [org, id]));
-      if (b.on > billingToday()) throw new HttpError(422, 'Choose a date on or before today.');
+      required(
+        await db.query('SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2 FOR UPDATE', [org, id]),
+      );
+      if (b.kind === 'deducted' && !b.note.trim())
+        throw new HttpError(422, 'Give a reason for this deduction.');
+      if (b.kind !== 'increased' && b.on > billingToday())
+        throw new HttpError(422, 'Choose a date on or before today.');
       const row = required(
         await db.query(
           'INSERT INTO hisaab_kitaab.deposit_events(org_id,lease_id,kind,amount,occurred_on,note) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
@@ -45,11 +61,11 @@ export function registerTenantAssets(router, pool, mutation) {
         ),
       );
       const deficit = await db.query(
-        `SELECT 1 FROM (SELECT sum(CASE WHEN kind='received' THEN amount ELSE -amount END)
+        `SELECT 1 FROM (SELECT sum(CASE WHEN kind='received' THEN amount WHEN kind='increased' THEN 0 ELSE -amount END)
         OVER (ORDER BY occurred_on,created_at,id) AS held FROM hisaab_kitaab.deposit_events WHERE org_id=$1 AND lease_id=$2) history WHERE held<0 LIMIT 1`,
         [org, id],
       );
-      if (deficit.rowCount) throw new HttpError(422, 'The return exceeds the deposit held on that date.');
+      if (deficit.rowCount) throw new HttpError(422, 'The withdrawal exceeds the deposit held on that date.');
       return { event: 'deposit.' + b.kind, response: row, details: { lease: id, ...b } };
     },
     { replay: true },
@@ -59,18 +75,24 @@ export function registerTenantAssets(router, pool, mutation) {
     requireAccess(req.user, 'admin');
     next();
   };
-  router.get(path, admin, async (req, res) => {
+  const agreementPath = '/leases/:id/agreements';
+  router.get([path, agreementPath], admin, async (req, res) => {
     const rows = await pool.query(
-      'SELECT slot,media_type FROM hisaab_kitaab.identity_files WHERE org_id=$1 AND lease_id=$2 ORDER BY slot',
-      [req.user.org_id, uuid.parse(req.params.id)],
+      "SELECT slot,media_type FROM hisaab_kitaab.identity_files WHERE org_id=$1 AND lease_id=$2 AND (slot='agreement')=$3 ORDER BY slot",
+      [req.user.org_id, uuid.parse(req.params.id), req.path.endsWith('/agreements')],
     );
     res.json(rows.rows);
   });
   const action = async (req, res) => {
     const lease = uuid.parse(req.params.id),
-      slot = z.enum(['front', 'back', 'document']).parse(req.params.slot);
+      slot = req.path.includes('/agreements/')
+        ? z.literal('agreement').parse(req.params.slot)
+        : z.enum(['front', 'back', 'document']).parse(req.params.slot);
     const keys = [req.user.org_id, lease, slot];
-    const copy = req.method === 'PUT' ? await identityCopy(req.body, req.get('content-type')) : null;
+    const copy =
+      req.method === 'PUT'
+        ? await identityCopy(req.body, req.get('content-type'), slot === 'agreement' ? 20 : 4)
+        : null;
     const contents = await transaction(pool, async (db) => {
       required(
         await db.query(
@@ -105,7 +127,8 @@ export function registerTenantAssets(router, pool, mutation) {
         [
           keys[0],
           req.user.id,
-          'identity.' + { PUT: 'saved', DELETE: 'removed', GET: 'downloaded' }[req.method],
+          (slot === 'agreement' ? 'agreement.' : 'identity.') +
+            { PUT: 'saved', DELETE: 'removed', GET: 'downloaded' }[req.method],
           { lease, slot },
         ],
       );
@@ -114,7 +137,7 @@ export function registerTenantAssets(router, pool, mutation) {
     if (contents)
       res
         .attachment(
-          'CNIC-' +
+          (slot === 'agreement' ? 'Lease-' : 'CNIC-') +
             slot +
             '.' +
             { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[contents.media_type],
@@ -140,7 +163,7 @@ export function registerTenantAssets(router, pool, mutation) {
     next();
   };
   router.put(
-    path + '/:slot',
+    [path + '/:slot', agreementPath + '/:slot'],
     admin,
     reserve,
     async (req, _res, next) => {
@@ -150,6 +173,6 @@ export function registerTenantAssets(router, pool, mutation) {
     express.raw({ type: ['application/pdf', 'image/png', 'image/jpeg'], limit: '5mb' }),
     action,
   );
-  router.delete(path + '/:slot', admin, action);
-  router.get(path + '/:slot', admin, action);
+  router.delete([path + '/:slot', agreementPath + '/:slot'], admin, action);
+  router.get([path + '/:slot', agreementPath + '/:slot'], admin, action);
 }

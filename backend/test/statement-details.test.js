@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filenameFor, settlement, utilityLines } from '../src/statement-details.js';
+import {splitBill} from '../src/shared-allocation.js';
+import { filenameFor, settlement, meterBreakdown } from '../src/statement-details.js';
 
 test('a month retains its own settlement date and provisional entries cannot receive a paid stamp', () => {
   const statement = {
@@ -20,11 +21,22 @@ test('each printed meter share reconciles with the four-flat bill', () => {
     {id:'private',label:'Private',parent:null,split:'equal',opening:100000,closing:160000,targets:[targets[2]]},
     {id:'pump',label:'Pump',parent:null,split:'equal',opening:240000,closing:280000,targets},
   ];
-  const rows = utilityLines({title:'Electricity',month:'2026-12',total:700000,share:490000,
-    parts:[{label:'Both meters',method:'meter',amount:700000,meters}]},'flat3').flat();
-  assert.ok(rows.some(line => line.includes('Your split 1 of 1 · PKR 4,200.00')));
-  assert.ok(rows.some(line => line.includes('Your split 1 of 4 · PKR 700.00')));
-  assert.ok(rows.includes('Your charge · PKR 4,900.00'));
+  const breakdown = meterBreakdown({amount:700000,meters}, 'flat3');
+  assert.equal(breakdown.usage,100);
+  assert.equal(breakdown.rate,70);
+  assert.deepEqual(breakdown.rows.map(r=>[r.fraction,r.share]),[['1 of 1',420000],['1 of 4',70000]]);
   assert.equal(filenameFor({property:'Garden Court',label:'Flat 3',resident:'Mira'},'2026-12'),
     '2026-12_Garden Court_Flat 3_Mira.pdf');
+});
+
+test('reference consumption determines the rate while only the shared pump enters tenant accounts',()=>{
+  const targets=['A','B','C','D'].map(unit=>({unit,weight:1}));
+  const part={method:'meter',amount:700000,label:'Electricity',meters:[
+    {id:'private',parent:null,opening:0,closing:60000,calculationOnly:true,targets:[]},
+    {id:'pump',parent:null,opening:0,closing:40000,split:'equal',targets}
+  ]};
+  assert.deepEqual(splitBill({parts:[part],total:part.amount}).map(s=>s.amount),[70000,70000,70000,70000]);
+  const trace=meterBreakdown(part,'C');
+  assert.equal(trace.rate,70);
+  assert.deepEqual(trace.rows.map(r=>[r.cost,r.share]),[[420000,0],[280000,70000]]);
 });

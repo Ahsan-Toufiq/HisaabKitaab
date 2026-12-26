@@ -15,6 +15,6 @@ GRANT UPDATE (cancelled_reason) ON hisaab_kitaab.shared_bills TO hk_runtime;
 GRANT UPDATE(content,media_type), DELETE ON hisaab_kitaab.identity_files TO hk_runtime;
 GRANT UPDATE(end_month) ON hisaab_kitaab.utility_schedules TO hk_runtime;
 GRANT UPDATE(incoming_id) ON hisaab_kitaab.handovers TO hk_runtime;
-GRANT UPDATE(occupied_only,applied_recipe) ON hisaab_kitaab.shared_bills TO hk_runtime;
+GRANT UPDATE(occupied_only,applied_recipe,service_start) ON hisaab_kitaab.shared_bills TO hk_runtime;
 GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_schedules TO hk_runtime;
 GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_revisions TO hk_runtime;

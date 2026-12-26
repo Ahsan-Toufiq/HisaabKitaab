@@ -3,11 +3,19 @@ import { identityFile, money, save, today, useResource } from './api';
 import { amount, Dialog, EditForm, Feedback, Label, MoneyField, value } from './ui';
 
 type Props = { id: string; token: string; revision: number; refresh: () => void };
-export function TenancyFinance({ id, token, revision, refresh }: Props) {
+export function TenancyFinance({
+  id,
+  token,
+  revision,
+  refresh,
+  readOnly = false,
+}: Props & { readOnly?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<'received' | 'returned'>();
+  const [action, setAction] = useState<'received' | 'returned' | 'deducted' | 'increased'>();
   const data = useResource<{
-    agreed: string;
+    agreed: number;
+    initial: string;
+    increases: { occurred_on: string; amount: string; note: string }[];
     events: { kind: string; amount: string; occurred_on: string; note: string }[];
   }>(open ? '/leases/' + id + '/deposit' : null, token, revision);
   const held =
@@ -21,6 +29,14 @@ export function TenancyFinance({ id, token, revision, refresh }: Props) {
           <p>
             Agreed · PKR {money(data.data.agreed)}　 Held · PKR {money(held)}
           </p>
+          {data.data.increases?.map((e, i) => (
+            <div key={i} className="statement-row">
+              <span>
+                {e.occurred_on} · Agreed increase<small>{e.note}</small>
+              </span>
+              <strong>+{money(e.amount)}</strong>
+            </div>
+          ))}
           {data.data.events.map((e, i) => (
             <div className="statement-row" key={i}>
               <span>
@@ -30,19 +46,34 @@ export function TenancyFinance({ id, token, revision, refresh }: Props) {
               {money(e.amount)}
             </div>
           ))}
-          <div className="button-row">
-            <button className="button small" onClick={() => setAction('received')}>
-              Record deposit received
-            </button>
-            <button className="button small" disabled={!held} onClick={() => setAction('returned')}>
-              Return deposit
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="button-row">
+              <button className="button small" onClick={() => setAction('increased')}>
+                Increase deposit
+              </button>
+              <button className="button small" disabled={!held} onClick={() => setAction('deducted')}>
+                Deduct expense
+              </button>
+              <button className="button small" onClick={() => setAction('received')}>
+                Record deposit received
+              </button>
+              <button className="button small" disabled={!held} onClick={() => setAction('returned')}>
+                Return deposit
+              </button>
+            </div>
+          )}
         </>
       )}
       {action && (
         <Dialog
-          title={action === 'received' ? 'Record deposit received' : 'Return security deposit'}
+          title={
+            {
+              received: 'Record deposit received',
+              returned: 'Return security deposit',
+              deducted: 'Deduct expense from deposit',
+              increased: 'Increase agreed deposit',
+            }[action]
+          }
           close={() => setAction(undefined)}
         >
           <EditForm
@@ -58,12 +89,28 @@ export function TenancyFinance({ id, token, revision, refresh }: Props) {
               refresh();
             }}
           >
+            {action === 'deducted' && (
+              <p className="quiet">
+                Use for a cost covered by the deposit. This records the cost here without adding it to rent.
+              </p>
+            )}
+            {action === 'increased' && (
+              <p className="quiet">
+                Enter the additional amount agreed. Record money received separately when the tenant pays.
+              </p>
+            )}
             <MoneyField />
-            <Label title="Transaction date">
-              <input type="date" name="on" defaultValue={today()} max={today()} required />
+            <Label title={action === 'increased' ? 'Effective date' : 'Transaction date'}>
+              <input
+                type="date"
+                name="on"
+                defaultValue={today()}
+                max={action === 'increased' ? undefined : today()}
+                required
+              />
             </Label>
-            <Label title="Reference (optional)">
-              <input name="note" maxLength={500} />
+            <Label title={action === 'deducted' ? 'Expense description' : 'Reference (optional)'}>
+              <input name="note" maxLength={500} required={action === 'deducted'} />
             </Label>
           </EditForm>
         </Dialog>
@@ -71,16 +118,22 @@ export function TenancyFinance({ id, token, revision, refresh }: Props) {
     </details>
   );
 }
-export function IdentityFiles({ id, token, revision, refresh }: Props) {
+export function IdentityFiles({
+  id,
+  token,
+  revision,
+  refresh,
+  agreement = false,
+}: Props & { agreement?: boolean }) {
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
   const [remove, setRemove] = useState('');
   const [error, setError] = useState('');
-  const path = '/leases/' + id + '/cnic';
+  const path = '/leases/' + id + (agreement ? '/agreements' : '/cnic');
   const files = useResource<{ slot: string; media_type: string }[]>(open ? path : null, token, revision);
   return (
     <details className="balance-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>CNIC attachments</summary>
+      <summary>{agreement ? 'Lease agreement' : 'CNIC attachments'}</summary>
       <Feedback {...files} />
       {files.data?.map((f) => (
         <div className="statement-row" key={f.slot}>
@@ -95,7 +148,7 @@ export function IdentityFiles({ id, token, revision, refresh }: Props) {
                 const a = document.createElement('a');
                 a.href = url;
                 a.download =
-                  'CNIC-' +
+                  (agreement ? 'Lease-' : 'CNIC-') +
                   f.slot +
                   '.' +
                   ({ 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg' }[f.media_type] ??
@@ -116,10 +169,13 @@ export function IdentityFiles({ id, token, revision, refresh }: Props) {
       ))}
       {error && <p role="alert">{error}</p>}
       <button className="button small" onClick={() => setEdit(true)}>
-        Attach CNIC copy
+        {agreement ? 'Attach agreement' : 'Attach CNIC copy'}
       </button>
       {edit && (
-        <Dialog title="Attach CNIC copy" close={() => setEdit(false)}>
+        <Dialog
+          title={agreement ? 'Attach lease agreement' : 'Attach CNIC copy'}
+          close={() => setEdit(false)}
+        >
           <EditForm
             submit={async (f) => {
               const file = f.get('file') as File;
@@ -129,24 +185,36 @@ export function IdentityFiles({ id, token, revision, refresh }: Props) {
               refresh();
             }}
           >
-            <Label
-              title="Document side"
-              hint="Uploads are saved as clean document copies. Uploading to an occupied slot replaces its copy."
-            >
-              <select name="slot">
-                <option value="front">Front</option>
-                <option value="back">Back</option>
-                <option value="document">Complete document</option>
-              </select>
-            </Label>
-            <Label title="PDF (up to 4 pages), JPEG or PNG · 5 MB maximum">
+            {agreement ? (
+              <>
+                <input type="hidden" name="slot" value="agreement" />
+                <p className="quiet">
+                  Stored as a private visual copy. Keep the signed original for signature verification.
+                </p>
+              </>
+            ) : (
+              <Label
+                title="Document side"
+                hint="Uploads are saved as clean document copies. Uploading to an occupied slot replaces its copy."
+              >
+                <select name="slot">
+                  <option value="front">Front</option>
+                  <option value="back">Back</option>
+                  <option value="document">Complete document</option>
+                </select>
+              </Label>
+            )}
+            <Label title={`PDF (up to ${agreement ? 20 : 4} pages), JPEG or PNG · 5 MB maximum`}>
               <input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required />
             </Label>
           </EditForm>
         </Dialog>
       )}
       {remove && (
-        <Dialog title="Remove this CNIC copy?" close={() => setRemove('')}>
+        <Dialog
+          title={agreement ? 'Remove this agreement?' : 'Remove this CNIC copy?'}
+          close={() => setRemove('')}
+        >
           <EditForm
             label="Remove copy"
             submit={async () => {

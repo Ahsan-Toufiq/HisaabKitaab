@@ -1,4 +1,4 @@
-import {utilityLines} from './statement-details.js';
+import { meterBreakdown } from './statement-details.js';
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 
@@ -9,8 +9,8 @@ const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maxim
 const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dueDates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
-const amount = value => amounts.format(value / 100);
-const singleLine = value => value.trim().replace(/\s+/g, ' ');
+const amount = (value) => amounts.format(value / 100);
+const singleLine = (value) => value.trim().replace(/\s+/g, ' ');
 
 const ink = '#202c42';
 const muted = '#526077';
@@ -19,16 +19,20 @@ const paper = '#f7f4ed';
 const rule = '#ded9ce';
 const softBlue = '#eef1f6';
 
-export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details,stamp }) {
+export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details, stamp }) {
   const provisional = current.status === 'draft';
-  const title = provisional ? 'Provisional rent statement' : 'Rent statement';
+  const title = provisional ? 'Provisional rent invoice' : 'Rent invoice';
   const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
   const issued = dates.format(new Date());
-  const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true,
-    info: { Title: title + ' | ' + period, Author: 'Hisaab Kitaab' } });
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: 42,
+    bufferPages: true,
+    info: { Title: title + ' | ' + period, Author: 'Hisaab Kitaab' },
+  });
   const chunks = [];
   const finished = new Promise((resolve, reject) => {
-    doc.on('data', chunk => chunks.push(chunk));
+    doc.on('data', (chunk) => chunks.push(chunk));
     doc.once('error', reject);
     doc.once('end', () => resolve(Buffer.concat(chunks)));
   });
@@ -53,7 +57,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   }
 
   function line(top, color = rule) {
-    doc.lineWidth(.55).strokeColor(color).moveTo(left, top).lineTo(right, top).stroke();
+    doc.lineWidth(0.55).strokeColor(color).moveTo(left, top).lineTo(right, top).stroke();
   }
 
   function newPage() {
@@ -70,125 +74,293 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     return true;
   }
 
-  doc.image(brand, left, 40, { fit: [36, 32] });
-  text('Hisaab Kitaab', left + 46, 42, 230, { size: 16, face: serif });
-  label('ISSUED ' + issued.toUpperCase(), right - 145, 47, 145, 'right');
-  line(80, brass);
-  y = text(title, left, 94, width, { size: 35, face: serif }) + 8;
-  if (dueDate) text('Due ' + dueDates.format(new Date(dueDate + 'T00:00:00Z')), right - 210, y, 210,
-    { size: 13, align: 'right' });
-  y = text(period, left, y, width - 220, { size: 13, color: muted }) + 22;
-
-  const column = (width - 22) / 2;
-  const propertyX = left + column + 22;
-  label('BILLED TO', left, y, column);
-  label('PROPERTY / UNIT', propertyX, y, column);
-  let tenantEnd = text(singleLine(lease.resident), left, y + 15, column, { size: 12 });
-  if(details){
-    tenantEnd=text('CNIC · '+(details.cnic||'—'),left,tenantEnd+3,column,{size:9,color:muted});
-    tenantEnd=text('Phone · '+(details.phone||'—'),left,tenantEnd+2,column,{size:9,color:muted});
-  }
-  let propertyEnd = text(singleLine(lease.property), propertyX, y + 15, column, { size: 12 });
-  propertyEnd = text('Unit ' + singleLine(lease.label)+(lease.floor?' · '+singleLine(lease.floor):''), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
-  if (lease.address) propertyEnd = text(singleLine(lease.address), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
-  y = Math.max(tenantEnd, propertyEnd) + 17;
-
-  const balanceTitle = current.balance < 0 ? 'Amount due' : current.balance > 0 ? 'Credit balance' : 'Balance settled';
-  const balance = 'PKR ' + amount(Math.abs(current.balance));
-  const summary = [
-    [current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Opening credit' : 'Opening balance', Math.abs(current.opening)],
-    ['Charges before refunds',current.items.filter(i=>i.amount>=0).reduce((s,i)=>s+i.amount,0)],
-    ['Tenant refunds', current.items.reduce((sum, item) => sum + Math.max(0, -item.amount), 0)],
-    ['Net before payments',current.charges-current.opening],
-    ['Payments received', current.paid],
-    ...(current.supplierCredits ? [['Paid to suppliers', current.supplierCredits]] : []),
-    ...(current.adjustments ? [['Net adjustments', current.adjustments]] : []),
-  ];
-  const cardHeight = Math.max(98, 28 + summary.length * 17);
-  fit(cardHeight);
-  doc.rect(left, y, width, cardHeight).fill(paper);
-  doc.rect(left, y, 3, cardHeight).fill(brass);
-  label('STATEMENT BALANCE', left + 16, y + 15, column);
-  const balanceWidth = column + 9;
-  const displaySize = Math.min(25, 25 * balanceWidth / style(25, ink, serif).widthOfString(balance));
-  text(balance, left + 16, y + 30, balanceWidth, { size: displaySize, face: serif });
-  text(provisional ? 'Provisional ' + balanceTitle.toLowerCase() : balanceTitle, left + 16, y + 65, column, { size: 10, color: muted });
-  const summaryX = propertyX + 3;
-  summary.forEach(([name, value], index) => {
-    const top = y + 15 + index * 17;
-    text(name, summaryX, top, 107, { size: 8.5, color: muted });
-    text(amount(value), summaryX + 107, top, right - 14 - summaryX - 107, { size: 9, align: 'right' });
-  });
-  y += cardHeight + 15;
-
-  function section(heading, rows, { values = false, empty, color = ink, compact = false } = {}) {
-    const headingHeight = values ? 53 : 29;
-    const bodyWidth = width - (values ? 155 : 20);
-    const padding = compact ? 3 : 6;
-    const rowHeight = body => Math.max(compact ? 19 : 28,
-      style(10, color).heightOfString(body, { width: bodyWidth }) + padding * 2);
-    function header(continued) {
-      y = text(heading + (continued ? ' (continued)' : ''), left, y, width, { size: 17, face: serif }) + 5;
-      if (values) {
-        doc.rect(left, y, width, 21).fill(softBlue);
-        label('DESCRIPTION', left + 9, y + 6, bodyWidth);
-        label('AMOUNT (PKR)', right - 144, y + 6, 135, 'right');
-        y += 21;
-      }
-    }
-    fit(headingHeight + (rows.length ? rowHeight(rows[0][0]) : 25));
-    header(false);
-    if (!rows.length) {
-      y = text(empty, left, y + 7, width, { size: 9, color: muted }) + 14;
-      return;
-    }
-    for (const [body, value] of rows) {
-      const height = rowHeight(body);
-      if (fit(height)) header(true);
-      text(body, left + 9, y + padding, bodyWidth, { color });
-      if (values) text(amount(value), right - 144, y + 6, 135, { align: 'right' });
-      y += height;
+  const dateLabel = (value) => (value ? dates.format(new Date(value + 'T12:00:00Z')) : '');
+  const signed = (value) => (value < 0 ? '− ' : value > 0 ? '+ ' : '') + amount(Math.abs(value));
+  const reading = (n) => (n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 3 });
+  function table(heading, columns, rows) {
+    if (!rows.length) return;
+    const cell = (v) => String(v ?? '');
+    const heights = (cells) =>
+      Math.max(
+        ...columns.map(([_, w], i) => style(8, ink).heightOfString(cell(cells[i]), { width: w - 12 })),
+      ) + 8;
+    function draw(cells, header = false) {
+      const h = heights(cells);
+      if (header) doc.rect(left, y, width, h).fill(softBlue);
+      let x = left;
+      columns.forEach(([, w, align], i) => {
+        text(cell(cells[i]), x + 6, y + 4, w - 12, { size: 8, align, color: header ? muted : ink });
+        x += w;
+      });
+      y += h;
       line(y);
     }
-    y += 16;
+    function head(continued) {
+      y = text(heading + (continued ? ' (continued)' : ''), left, y, width, { size: 15, face: serif }) + 3;
+      draw(
+        columns.map(([name]) => name),
+        true,
+      );
+    }
+    fit(46 + heights(rows[0]));
+    head(false);
+    for (const row of rows) {
+      if (fit(heights(row))) head(true);
+      draw(row);
+    }
+    y += 11;
   }
-
-  if(stamp){
-    fit(37);
-    doc.roundedRect(left,y,width,27,3).lineWidth(.7).strokeColor(brass).stroke();
-    text(stamp.label.toUpperCase()+(stamp.date?'  ·  '+dueDates.format(new Date(stamp.date+'T00:00:00Z')):''),left+10,y+7,width-20,{size:10,color:ink});
-    y+=40;
+  doc.image(brand, left, 34, { fit: [36, 32] });
+  text('Hisaab Kitaab', left + 45, 35, 200, { size: 19, face: serif });
+  label('MONTHLY RENT INVOICE', left + 46, 55, 185);
+  text(period, right - 190, 36, 190, { size: 19, face: serif, align: 'right' });
+  label('Issued ' + issued, right - 190, 57, 190, 'right');
+  line(75, brass);
+  y = 86;
+  const half = width / 2;
+  function block(x, heading, entries) {
+    let top = label(heading, x, y, half - 12) + 3;
+    entries.filter(Boolean).forEach((entry, i) => {
+      top = text(entry, x, top, half - 12, { size: i === 0 ? 12 : 9, color: i === 0 ? ink : muted }) + 1;
+    });
+    return top;
   }
-  if (provisional) {
-    const pendingRows = current.missing.map(name => ['Awaiting ' + singleLine(name)]);
-    if (current.earlierMissing) pendingRows.push([
-      'Outstanding entries from earlier months may change the opening balance.',
-    ]);
-    section('Pending entries', [['Totals reflect recorded entries and may change.'], ...pendingRows], { compact: true });
-
+  const tenantEnd = block(left, 'TENANT', [
+    lease.resident,
+    details?.cnic && 'CNIC  ' + details.cnic,
+    details?.phone && 'Phone  ' + details.phone,
+  ]);
+  const propertyEnd = block(left + half, 'PROPERTY', [
+    lease.property,
+    lease.label,
+    lease.floor,
+    lease.address,
+  ]);
+  y = Math.max(tenantEnd, propertyEnd) + 8;
+  const balanceTitle = current.balance > 0 ? 'Credit carried forward' : 'Amount due';
+  doc.rect(left, y, width, 52).fill(paper);
+  doc.rect(left, y, 3, 52).fill(brass);
+  label((provisional ? 'Provisional · ' : '') + balanceTitle, left + 12, y + 5, 185);
+  text('PKR ' + amount(Math.abs(current.balance)), left + 12, y + 19, width * 0.55, {
+    size: 22,
+    face: serif,
+  });
+  if (dueDate) label('Due ' + dateLabel(dueDate), left + width * 0.45, y + 32, width * 0.25);
+  if (stamp) {
+    const seal = stamp.label === 'Closed without payment' ? 'CLOSED WITHOUT PAY' : stamp.label.toUpperCase();
+    const x = right - 139,
+      top = y + 6,
+      w = 127,
+      h = 39;
+    doc.save().rotate(-3, { origin: [x + w / 2, top + h / 2] });
+    doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).strokeColor(ink).stroke();
+    doc
+      .roundedRect(x + 3, top + 3, w - 6, h - 6, 1)
+      .lineWidth(0.55)
+      .stroke();
+    text(seal, x + 6, top + 6, w - 12, { size: seal.length > 14 ? 9 : 12, align: 'center' });
+    text(stamp.date ? dateLabel(stamp.date) : 'ACCOUNT STATUS', x + 6, top + 23, w - 12, {
+      size: 7,
+      color: muted,
+      align: 'center',
+    });
+    doc.restore();
   }
-  section('Itemized charges', current.items.map(item => [
-    singleLine(item.title) + (item.kind === 'shared' ? ' (shared)' : ''), item.amount,
-  ]), { values: true, empty: 'No new charges for this period.' });
-  for(const bill of details?.bills??[]) section('Utility calculation',utilityLines(bill,lease.unit_id),{compact:true});
-  if(details && (Number(details.deposit_agreed)||details.deposits.length)){
-    const held=details.deposits.reduce((sum,d)=>sum+Number(d.amount)*(d.kind==='received'?1:-1),0);
-    section('Security deposit', [['Agreed deposit',Number(details.deposit_agreed)],...details.deposits.filter(d=>d.occurred_on.startsWith(current.month)).map(d=>[d.occurred_on+' · '+(d.kind==='received'?'Received':'Returned'),Number(d.amount)]),['Held at month end',held]],{values:true});
+  y += 65;
+  table(
+    'Rent and charges',
+    [
+      ['Description', width - 160],
+      ['Entry', 81],
+      ['PKR', 79, 'right'],
+    ],
+    [
+      ...(current.opening
+        ? [['Opening balance', current.opening < 0 ? 'Arrears' : 'Credit', signed(-current.opening)]]
+        : []),
+      ...current.items.map((i) => [
+        i.title,
+        i.amount < 0 ? 'Refund' : i.kind === 'shared' ? 'Utility share' : 'Charge',
+        signed(i.amount),
+      ]),
+      ['Subtotal before payments', '', '= ' + amount(current.charges - current.opening)],
+    ],
+  );
+  table(
+    'Payments and adjustments',
+    [
+      ['Date', 65],
+      ['Transaction', 110],
+      ['Method', 85],
+      ['Reference or note', width - 340],
+      ['PKR', 80, 'right'],
+    ],
+    current.activity.map((m) => [
+      dateLabel(m.received_on),
+      m.kind === 'payment'
+        ? 'Payment received'
+        : m.kind === 'supplier_credit'
+          ? 'Supplier reimbursement'
+          : 'Balance adjustment',
+      m.method,
+      m.note,
+      signed(-m.amount),
+    ]),
+  );
+  fit(35);
+  line(y, ink);
+  text('=  ' + balanceTitle, left + 6, y + 4, width - 150, { size: 11 });
+  text('PKR ' + amount(Math.abs(current.balance)), right - 150, y + 4, 144, { size: 11, align: 'right' });
+  y += 28;
+  for (const bill of details?.bills ?? []) {
+    for (const part of bill.parts) {
+      if (part.method !== 'meter') {
+        const target = part.targets.find((t) => t.unit === lease.unit_id);
+        if (target)
+          table(
+            bill.title,
+            [
+              ['Allocation', width - 185],
+              ['Basis', 95],
+              ['Cost (PKR)', 90, 'right'],
+            ],
+            [
+              [
+                part.label,
+                part.method === 'equal' ? '1 of ' + part.targets.length : target.weight / 100 + '%',
+                amount(part.amount),
+              ],
+            ],
+          );
+        continue;
+      }
+      const { usage, rate, rows } = meterBreakdown(part, lease.unit_id);
+      table(
+        bill.title +
+          ' · meter readings' +
+          (bill.service_start && bill.service_start !== bill.month
+            ? ' (' + bill.service_start.slice(0, 7) + ' – ' + bill.month.slice(0, 7) + ')'
+            : ''),
+        [
+          ['Meter', width - 324],
+          ['Previous', 88],
+          ['Current', 88],
+          ['Used', 60, 'right'],
+          [part.meters.some((m) => m.parent) ? 'Net cost¹ (PKR)' : 'Cost (PKR)', 88, 'right'],
+        ],
+        rows.map(({ meter: m, cost }) => [
+          m.label,
+          [reading(m.opening), dateLabel(m.openedOn)].filter(Boolean).join('\n'),
+          [reading(m.closing), dateLabel(m.closedOn)].filter(Boolean).join('\n'),
+          reading(m.closing - m.opening),
+          amount(cost),
+        ]),
+      );
+      fit(42);
+      y =
+        text(
+          'Supplier bill  PKR ' +
+            amount(bill.total) +
+            (part.amount !== Number(bill.total) ? '     Metered portion  PKR ' + amount(part.amount) : '') +
+            '     ÷  ' +
+            usage.toLocaleString('en-GB', { maximumFractionDigits: 3 }) +
+            ' units    =    PKR ' +
+            rate.toLocaleString('en-GB', { maximumFractionDigits: 6 }) +
+            ' per unit',
+          left + 5,
+          y,
+          width - 10,
+          { size: 9 },
+        ) + 5;
+      if (part.meters.some((m) => m.parent))
+        y =
+          text(
+            '¹ Parent meter costs use the units left after subtracting connected sub-meters.',
+            left + 5,
+            y,
+            width - 10,
+            { size: 8, color: muted },
+          ) + 5;
+      table(
+        'Your utility allocation',
+        [
+          ['Meter', width - 277],
+          ['Allocation basis', 174],
+          ['Your share (PKR)', 103, 'right'],
+        ],
+        rows.map(({ meter, cost, fraction, share }) => [
+          meter.label,
+          meter.calculationOnly
+            ? 'Rate calculation only'
+            : fraction === '—'
+              ? 'No share'
+              : meter.split === 'percent'
+                ? amount(cost) + ' × ' + fraction
+                : amount(cost) + ' ÷ ' + meter.targets.length + ' shares',
+          amount(share),
+        ]),
+      );
+    }
   }
-  section('Payments and adjustments', current.activity.map(movement => [
-    [movement.kind === 'payment' ? 'Payment received' : movement.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment', movement.method,movement.received_on,
-      movement.note && singleLine(movement.note)].filter(Boolean).join(' / '), movement.amount,
-  ]), { values: true, empty: 'No payments or adjustments recorded for this period.' });
-  const paragraphs = body => body.split(/\r?\n/).map(singleLine).filter(Boolean).map(line => [line]);
-  if (paymentInstructions) section('Payment instructions', paragraphs(paymentInstructions), { compact: true });
-  if (note) section('Statement note', paragraphs(note.body), { color: note.color });
-
+  const cash = (details?.deposits ?? []).filter((e) => e.kind !== 'increased');
+  const activity = cash.filter((e) => e.occurred_on.startsWith(current.month));
+  if (activity.length) {
+    const change = (e) => Number(e.amount) * (e.kind === 'received' ? 1 : -1);
+    const opening = cash
+      .filter((e) => e.occurred_on.slice(0, 7) < current.month)
+      .reduce((s, e) => s + change(e), 0);
+    table(
+      'Security deposit',
+      [
+        ['Date', 85],
+        ['Transaction', 125],
+        ['Details', width - 302],
+        ['PKR', 92, 'right'],
+      ],
+      [
+        ['', 'Previously held', '', amount(opening)],
+        ...activity.map((e) => [
+          dateLabel(e.occurred_on),
+          { received: 'Deposit received', returned: 'Deposit returned', deducted: 'Expense deducted' }[
+            e.kind
+          ],
+          e.note,
+          signed(change(e)),
+        ]),
+        ['', 'Held at month end', '', amount(opening + activity.reduce((s, e) => s + change(e), 0))],
+      ],
+    );
+  }
+  function annotation(heading, body, color = ink) {
+    if (!body) return;
+    fit(40);
+    y = label(heading.toUpperCase(), left, y, width) + 3;
+    for (const paragraph of body.split(/\r?\n/).filter(Boolean)) {
+      const h = style(9, color).heightOfString(paragraph, { width });
+      fit(h + 3);
+      y = text(paragraph, left, y, width, { size: 9, color }) + 3;
+    }
+    y += 5;
+  }
+  if (provisional)
+    annotation(
+      'Pending entries',
+      [...current.missing, current.earlierMissing ? 'Earlier entries outstanding' : '']
+        .filter(Boolean)
+        .join(', ') || 'Awaiting monthly entries.',
+    );
+  annotation('Payment instructions', paymentInstructions);
+  annotation('Statement note', note?.body, note?.color);
   const pages = doc.bufferedPageRange();
   for (let page = 0; page < pages.count; page++) {
     doc.switchToPage(page);
     line(bottom + 13, brass);
-    style(8, muted).text(singleLine(lease.organization), left, bottom + 19, { width: width - 75, height: 18, ellipsis: true });
-    label((page + 1) + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
+    style(8, muted).text(singleLine(lease.organization), left, bottom + 19, {
+      width: width - 75,
+      height: 18,
+      ellipsis: true,
+    });
+    label(page + 1 + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
   }
   doc.end();
   return finished;
