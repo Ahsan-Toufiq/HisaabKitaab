@@ -1,3 +1,4 @@
+import {openingBalanceSources} from './balance-trace';
 import {DepartureFields} from './lease-fields';
 import { TenancyFinance } from './tenancy-finance';
 import { emptyFilters, LedgerFilters } from './ledger-filters';
@@ -76,12 +77,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   if (!result.data) return <Feedback {...result} retry={refresh}/>;
   const { lease, current, history, note, dueDate, paymentInstructions, overdue, statementMonths } = result.data;
   const months = [...new Set([month, ...(statementMonths ?? history.map(row => row.month))])].sort().reverse();
-  const trace = [];
-  for (const row of history.slice(1)) {
-    if (!current.opening || Math.sign(row.balance)!==Math.sign(current.opening)) break;
-    trace.push(row);
-    if (Math.sign(row.opening)!==Math.sign(current.opening)) break;
-  }
+  const trace=openingBalanceSources(history.slice(1));
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
@@ -106,10 +102,9 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
       {trace.length ? <>
-        <p>{current.opening<0?'Outstanding since':'Credit since'} {monthLabel(trace[trace.length-1].month)}{trace.length>1 && ' through '+monthLabel(trace[0].month)}.</p>
+        <p>{current.opening<0?'Outstanding from':'Credit from'} {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}. This breakdown matches payments to the oldest charges first.</p>
         {trace.map(row=><button key={row.month} className="statement-row trace-month" onClick={()=>setMonth(row.month)}>
-          <span>{monthLabel(row.month)}<small>Charges {money(row.charges)} · Payments {money(row.paid+row.supplierCredits)}{row.adjustments ? ' · Adjustments '+money(row.adjustments) : ''}</small></span>
-          <strong>{money(Math.abs(row.balance))} ↗</strong></button>)}
+          <span>{monthLabel(row.month)}</span><strong>PKR {money(Math.abs(row.amount))} ↗</strong></button>)}
       </> : <p>The previous month closed with a zero balance.</p>}
     </details>}
     {user.role === 'resident' && <TenancyFinance readOnly id={id} token={session.token} revision={revision} refresh={refresh}/>}

@@ -7,7 +7,7 @@
     "dev": "npm run dev -w frontend",
     "api": "npm start -w backend",
     "build": "npm run build -w frontend",
-    "test": "npm test -w backend",
+    "test": "npm test -w backend && npm test -w frontend",
     "migrate": "npm run migrate -w backend",
     "bootstrap": "npm run bootstrap -w backend"
   }
