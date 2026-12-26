@@ -6,6 +6,7 @@ import { ErrorNotice } from './ui';
 export function PdfDownload({ path, token, filename, label, disabled = false, issue = false }: {
   path: string; token: string; filename: string; label: string; disabled?: boolean; issue?: boolean;
 }) {
+  const [downloadName,setDownloadName]=useState(filename);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export function PdfDownload({ path, token, filename, label, disabled = false, is
     setUrl(''); setBusy(true); setError('');
     try {
       const pdf = await fetchPdf(path, token, issue ? 'POST' : 'GET', controller.signal);
-      if (!controller.signal.aborted) setUrl(URL.createObjectURL(pdf));
+      if (!controller.signal.aborted) {setDownloadName(pdf.filename??filename);setUrl(URL.createObjectURL(pdf.blob));}
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to prepare the PDF.');
     } finally {
@@ -34,7 +35,7 @@ export function PdfDownload({ path, token, filename, label, disabled = false, is
   }
   return <div className="pdf-download">
     <button className="button" disabled={disabled || busy} onClick={prepare}><ArrowDownToLine size={16}/>{busy ? 'Preparing…' : label}</button>
-    {url && <a ref={saveLink} href={url} download={filename}>Save prepared PDF</a>}
+    {url && <a ref={saveLink} href={url} download={downloadName}>Save prepared PDF</a>}
     {error && <ErrorNotice message={error}/>}
   </div>;
 }

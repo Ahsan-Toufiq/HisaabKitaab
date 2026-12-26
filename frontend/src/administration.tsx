@@ -110,6 +110,9 @@ function LeasePicker({ token }: { token: string }) {
 }
 
 const eventLabels: Record<string, string> = {
+  'utility.rule_created':'Monthly utility rule created','utility.rule_revised':'Monthly utility split revised','utility.schedule_updated':'Monthly schedule updated',
+  'identity.saved':'CNIC copy saved','identity.removed':'CNIC copy removed','identity.downloaded':'CNIC copy downloaded',
+  'deposit.received':'Security deposit received','deposit.returned':'Security deposit returned',
   'shared_bill.cancelled': 'Shared expense cancelled', 'shared_bill.posted': 'Shared bill posted', 'shared_bill.revised': 'Shared bill revised',
   'supplier.payment_recorded': 'Supplier payment recorded', 'supplier.payment_reversed': 'Supplier payment reversed',
   'property.updated': 'Property edited', 'unit.updated': 'Unit edited', 'lease.updated': 'Lease details edited',

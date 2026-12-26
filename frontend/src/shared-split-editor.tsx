@@ -22,7 +22,9 @@ function Recipients({
   const choices = [{ id: 'property', label: 'Landlord’s share' }, ...(units.data?.rows ?? [])];
   function toggle(unit: string) {
     change(
-      rows.some((t) => t.unit === unit) ? rows.filter((t) => t.unit !== unit) : [...rows, { unit, percent: '' }],
+      rows.some((t) => t.unit === unit)
+        ? rows.filter((t) => t.unit !== unit)
+        : [...rows, { unit, percent: '' }],
     );
   }
   return (
@@ -95,12 +97,14 @@ export function SplitEditor({
   property,
   token,
   multiple,
+  configuring = false,
   change,
   remove,
 }: {
   part: DraftPart;
   property: string;
   token: string;
+  configuring?: boolean;
   multiple: boolean;
   change: (p: DraftPart) => void;
   remove: () => void;
@@ -137,14 +141,16 @@ export function SplitEditor({
                   onChange={(e) => change({ ...part, label: e.target.value })}
                 />
               </Label>
-              <Label title="Component amount (PKR)">
-                <input
-                  required
-                  inputMode="decimal"
-                  value={part.amount}
-                  onChange={(e) => change({ ...part, amount: e.target.value })}
-                />
-              </Label>
+              {!configuring && (
+                <Label title="Component amount (PKR)">
+                  <input
+                    required
+                    inputMode="decimal"
+                    value={part.amount}
+                    onChange={(e) => change({ ...part, amount: e.target.value })}
+                  />
+                </Label>
+              )}
             </div>
           )}
         </>
@@ -178,8 +184,8 @@ export function SplitEditor({
           ) : (
             <>
               <p className="quiet">
-                Enter readings in the same unit for this component. Sub-meter usage is deducted from its parent
-                before sharing the rest.
+                Enter readings in the same unit for this component. Sub-meter usage is deducted from its
+                parent before sharing the rest.
               </p>
               {part.meters.map((m, i) => (
                 <div className="meter-block" key={m.id}>
@@ -221,18 +227,44 @@ export function SplitEditor({
                       </select>
                     </Label>
                   )}
-                  <div className="field-pair">
-                    {(['opening', 'closing'] as const).map((field) => (
-                      <Label key={field} title={field === 'opening' ? 'Opening reading' : 'Closing reading'}>
-                        <input
-                          required
-                          inputMode="decimal"
-                          value={m[field]}
-                          onChange={(e) => patchMeter(i, { [field]: e.target.value })}
-                        />
-                      </Label>
-                    ))}
-                  </div>
+                  {!configuring && (
+                    <>
+                      <div className="field-pair">
+                        {(['opening', 'closing'] as const).map((field) => (
+                          <Label
+                            key={field}
+                            title={field === 'opening' ? 'Opening reading' : 'Closing reading'}
+                          >
+                            <input
+                              required
+                              inputMode="decimal"
+                              value={m[field]}
+                              onChange={(e) => patchMeter(i, { [field]: e.target.value })}
+                            />
+                          </Label>
+                        ))}
+                      </div>
+                      <details className="balance-history">
+                        <summary>Reading dates</summary>
+                        <div className="field-pair">
+                          <Label title="Opening date">
+                            <input
+                              type="date"
+                              value={m.openedOn ?? ''}
+                              onChange={(e) => patchMeter(i, { openedOn: e.target.value })}
+                            />
+                          </Label>
+                          <Label title="Closing date">
+                            <input
+                              type="date"
+                              value={m.closedOn ?? ''}
+                              onChange={(e) => patchMeter(i, { closedOn: e.target.value })}
+                            />
+                          </Label>
+                        </div>
+                      </details>
+                    </>
+                  )}
                   <label className="meter-percent">
                     <input
                       type="checkbox"

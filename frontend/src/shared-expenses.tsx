@@ -1,3 +1,4 @@
+import { MonthlyReadings } from './monthly-readings';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Copy, Plus, ReceiptText } from 'lucide-react';
 import { can, money, monthLabel, save, today, useResource, type Lease, type Page } from './api';
@@ -54,12 +55,16 @@ function Shares({ rows }: { rows: Share[] }) {
   );
 }
 
-function BillEditor({
+export function BillEditor({
+  fresh = false,
+  ruleId,
   editor,
   token,
   month,
   done,
 }: {
+  ruleId?: string;
+  fresh?: boolean;
   editor: Editor;
   token: string;
   month: string;
@@ -69,17 +74,25 @@ function BillEditor({
   const editing = editor.kind === 'edit';
   const [property, setProperty] = useState(source?.propertyId ?? '');
   const [period, setPeriod] = useState(
-    source && !editing && month <= source.month ? nextMonth(source.month) : editing ? source!.month : month,
+    source && !fresh && !editing && month <= source.month
+      ? nextMonth(source.month)
+      : editing
+        ? source!.month
+        : month,
   );
+  const [quick, setQuick] = useState(!fresh && editor.kind === 'reuse');
+  const [occupiedOnly, setOccupiedOnly] = useState(source?.occupiedOnly ?? false);
   const [title, setTitle] = useState(source?.title ?? '');
   const [total, setTotal] = useState(source && editing ? (source.total / 100).toFixed(2) : '');
   const [parts, setParts] = useState(() =>
-    source ? draftParts(source.parts, !editing, period === nextMonth(source.month)) : [newPart()],
+    source ? draftParts(source.parts, !editing, !fresh && period === nextMonth(source.month)) : [newPart()],
   );
   const [preview, setPreview] = useState<{ shares: Share[]; confirmation: string }>();
   const body = () => {
     const billTotal = scaled(total, 2, 'supplier total');
     return {
+      editingId: editing ? source!.id : undefined,
+      occupiedOnly,
       propertyId: property,
       month: period,
       title: title.trim(),
@@ -99,7 +112,9 @@ function BillEditor({
             {
               ...body(),
               confirmation: preview.confirmation,
-              reuseFrom: editor.kind === 'reuse' ? source!.id : undefined,
+              reuseVersion: editor.kind === 'reuse' && !fresh ? source!.version : undefined,
+              ruleId: ruleId ?? (fresh ? source!.id : undefined),
+              reuseFrom: !fresh && editor.kind === 'reuse' ? (source!.previousId ?? source!.id) : undefined,
               version: editing ? source!.version : undefined,
             },
             key,
@@ -156,15 +171,18 @@ function BillEditor({
           <input
             type="month"
             value={period}
-            min={editor.kind === 'reuse' ? nextMonth(source!.month) : '2000-01'}
+            min={!fresh && editor.kind === 'reuse' ? nextMonth(source!.month) : '2000-01'}
             max="2099-12"
             required
-            disabled={editing}
+            disabled={editing || fresh}
             onChange={(e) => {
               setPeriod(e.target.value);
               if (source && !editing)
                 setParts(
-                  parts.map((p) => ({ ...p, meters: p.meters.map((m) => ({ ...m, opening: '', closing: '' })) })),
+                  parts.map((p) => ({
+                    ...p,
+                    meters: p.meters.map((m) => ({ ...m, opening: '', closing: '' })),
+                  })),
                 );
             }}
           />
@@ -179,22 +197,42 @@ function BillEditor({
           />
         </Label>
       </div>
-      {property && (
+      {editor.kind === 'reuse' && (
+        <button className="text-button" type="button" onClick={() => setQuick(!quick)}>
+          {quick ? 'Change split or opening readings' : 'Return to monthly readings'}
+        </button>
+      )}
+      {quick ? (
+        <MonthlyReadings parts={parts} change={setParts} />
+      ) : (
         <>
-          {parts.map((part, index) => (
-            <SplitEditor
-              key={part.id}
-              part={part}
-              token={token}
-              property={property}
-              multiple={parts.length > 1}
-              change={(p) => setParts(parts.map((old, i) => (i === index ? p : old)))}
-              remove={() => setParts(parts.filter((old) => old.id !== part.id))}
-            />
-          ))}
-          <button type="button" className="text-button" onClick={() => setParts([...parts, newPart()])}>
-            <Plus size={14} /> Split another component differently
-          </button>
+          <Label title="Vacancies in equal splits">
+            <select
+              value={occupiedOnly ? 'occupied' : 'property'}
+              onChange={(e) => setOccupiedOnly(e.target.value === 'occupied')}
+            >
+              <option value="property">Landlord covers vacant units</option>
+              <option value="occupied">Divide among occupied units</option>
+            </select>
+          </Label>
+          {property && (
+            <>
+              {parts.map((part, index) => (
+                <SplitEditor
+                  key={part.id}
+                  part={part}
+                  token={token}
+                  property={property}
+                  multiple={parts.length > 1}
+                  change={(p) => setParts(parts.map((old, i) => (i === index ? p : old)))}
+                  remove={() => setParts(parts.filter((old) => old.id !== part.id))}
+                />
+              ))}
+              <button type="button" className="text-button" onClick={() => setParts([...parts, newPart()])}>
+                <Plus size={14} /> Split another component differently
+              </button>
+            </>
+          )}
         </>
       )}
     </EditForm>
@@ -277,7 +315,9 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
   const suggestions = useList();
   const [reuse, setReuse] = useState('');
   const setups = useResource<Page<Pick<Bill, 'id' | 'title' | 'property' | 'month'>>>(
-    !all && can(session.user, 'billing') ? '/shared-bills/setups?month=' + month + '&' + suggestions.params : null,
+    !all && can(session.user, 'billing')
+      ? '/shared-bills/setups?month=' + month + '&' + suggestions.params
+      : null,
     token,
     revision,
   );
@@ -287,6 +327,7 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
   const [editor, setEditor] = useState<Editor>();
   const [payment, setPayment] = useState(false);
   const [cancel, setCancel] = useState(false);
+  const [schedule, setSchedule] = useState(false);
   const [reversal, setReversal] = useState('');
   const bills = useResource<Page<Bill>>(
     '/shared-bills?' + list.params + (all ? '' : '&month=' + month),
@@ -395,7 +436,7 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
           )}
         </Dialog>
       )}
-      {selected && !editor && !payment && !reversal && !cancel && (
+      {selected && !editor && !payment && !reversal && !schedule && !cancel && (
         <Dialog title="Expense details" close={() => select('')}>
           <Feedback {...detail} retry={refresh} />
           {bill && (
@@ -416,6 +457,11 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
                   </div>
                 </div>
               </div>
+              {session.user.role === 'admin' && !bill.cancelledReason && (
+                <button className="text-button" onClick={() => setSchedule(true)}>
+                  {bill.recurring ? 'Monthly schedule settings' : 'Make this a monthly charge rule'}
+                </button>
+              )}
               <div className="button-row">
                 {!bill.cancelledReason && can(session.user, 'payments') && bill.paid < bill.total && (
                   <button className="button primary" onClick={() => setPayment(true)}>
@@ -454,7 +500,8 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
                           {part.meters.map((m) => {
                             const used = m.closing - m.opening;
                             const children = part.meters.filter((child) => child.parent === m.id);
-                            const residual = used - children.reduce((sum, c) => sum + c.closing - c.opening, 0);
+                            const residual =
+                              used - children.reduce((sum, c) => sum + c.closing - c.opening, 0);
                             const parent = part.meters.find((parent) => parent.id === m.parent);
                             return (
                               <div className="statement-row" key={m.id}>
@@ -513,6 +560,24 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
           )}
         </Dialog>
       )}
+      {schedule && bill && (
+        <Dialog title="Monthly charge rule" close={() => setSchedule(false)}>
+          <EditForm
+            submit={async (f) => {
+              await save('/shared-bills/' + bill.id + '/schedule', token, 'PUT', {
+                end: value(f, 'end') || null,
+              });
+              setSchedule(false);
+              update('Monthly rule saved.');
+            }}
+          >
+            <p>This split appears in Monthly entries each billing period.</p>
+            <Label title="Last billed month (optional)">
+              <input name="end" type="month" min={bill.month} defaultValue={bill.lastMonth ?? ''} />
+            </Label>
+          </EditForm>
+        </Dialog>
+      )}
       {cancel && bill && (
         <Dialog title="Cancel shared expense" close={() => setCancel(false)}>
           <EditForm
@@ -530,8 +595,8 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
             }}
           >
             <p className="quiet">
-              Cancelling removes the posted shares from current statements. The activity log retains the original
-              expense.
+              Cancelling removes the posted shares from current statements. The activity log retains the
+              original expense.
             </p>
             <Label title="Cancellation reason">
               <input name="reason" minLength={3} maxLength={500} required />
@@ -591,7 +656,9 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
               update('Supplier payment reversed.');
             }}
           >
-            <p className="quiet">This reopens the amount payable and removes any corresponding tenant credit.</p>
+            <p className="quiet">
+              This reopens the amount payable and removes any corresponding tenant credit.
+            </p>
             <Label title="Reason">
               <input name="reason" minLength={3} maxLength={500} required />
             </Label>

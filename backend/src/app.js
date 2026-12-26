@@ -1,3 +1,4 @@
+import {statementDetails,filenameFor} from './statement-details.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -32,7 +33,8 @@ export function createHkApi({
   });
   router.use(cors({
     origin: origins,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    exposedHeaders:['Content-Disposition'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
     maxAge: 600,
   }), express.json({ limit: '48kb' }));
@@ -57,20 +59,22 @@ export function createHkApi({
     return transaction(pool, async db => {
       const result = await loadLedger(db, req.user, id, period, { today, includeMonths: !pdf });
       if (pdf) {
-        const bytes = await renderInvoice(result);
-        const issued = required(await db.query(`INSERT INTO hisaab_kitaab.issued_invoices(org_id,lease_id,month,pdf)
-          VALUES ($1,$2,$3,$4) RETURNING id`, [req.user.org_id,id,period + '-01',bytes]));
+        const filename=filenameFor(result.lease,period);
+        const details=await statementDetails(db,req.user.org_id,result.lease,period+'-01');
+        const bytes = await renderInvoice({...result,details});
+        const issued = required(await db.query(`INSERT INTO hisaab_kitaab.issued_invoices(org_id,lease_id,month,pdf,filename)
+          VALUES ($1,$2,$3,$4,$5) RETURNING id`, [req.user.org_id,id,period + '-01',bytes,filename]));
         await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
           VALUES ($1,$2,'invoice.issued',$3)`, [req.user.org_id,req.user.id,
-          { documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label, provisional: result.current.status === 'draft' }]);
-        return { pdf: bytes, month: period };
+          { filename,documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label, provisional: result.current.status === 'draft' }]);
+        return { filename,pdf: bytes, month: period };
       }
       return { ...result, history: result.history.map(({ items, activity, missing, ...row }) => row) };
     }, pdf ? 'snapshot' : 'read');
   }
 
   function sendPdf(res, document) {
-    res.attachment('hisaab-kitaab-' + document.month + '.pdf').send(document.pdf);
+    res.attachment(document.filename || document.month+'-statement.pdf').send(document.pdf);
   }
   router.get('/leases/:id/ledger', async (req, res) => res.json(await bill(req)));
   const issue = async (req, res) => sendPdf(res, await bill(req, true));
@@ -79,9 +83,11 @@ export function createHkApi({
   router.get('/leases/:id/invoice', issue); // Previously deployed clients use GET.
   router.get('/documents/:id', async (req, res) => {
     requireAccess(req.user, 'admin');
-    const doc = required(await pool.query(`SELECT pdf,to_char(month,'YYYY-MM') AS month
-      FROM hisaab_kitaab.issued_invoices WHERE org_id=$1 AND id=$2`, [req.user.org_id,uuid.parse(req.params.id)]));
-    sendPdf(res, doc);
+    const doc = required(await pool.query(`SELECT i.pdf,i.filename,to_char(i.month,'YYYY-MM') AS month,l.resident,u.label,p.name AS property
+      FROM hisaab_kitaab.issued_invoices i JOIN hisaab_kitaab.leases l ON l.org_id=i.org_id AND l.id=i.lease_id
+      JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id JOIN hisaab_kitaab.properties p ON p.org_id=l.org_id AND p.id=l.property_id
+      WHERE i.org_id=$1 AND i.id=$2`, [req.user.org_id,uuid.parse(req.params.id)]));
+    sendPdf(res, {...doc,filename:doc.filename ?? filenameFor(doc,doc.month)});
   });
 
   router.use((_req, _res, next) => next(new HttpError(404, 'Endpoint not found.')));

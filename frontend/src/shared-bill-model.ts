@@ -4,6 +4,7 @@ export type Meter = {
   parent: string | null;
   split: 'equal' | 'percent';
   label: string;
+  openedOn?:string;closedOn?:string;
   opening: number;
   closing: number;
   targets: Target[];
@@ -14,6 +15,7 @@ export type Part = { label: string; amount: number } & (
 );
 export type Bill = {
   id: string;
+  previousId?:string;occupiedOnly?:boolean;lastMonth:string|null;recurring:boolean;
   version: number;
   cancelledReason: string | null;
   title: string;
@@ -42,6 +44,7 @@ export type DraftMeter = {
   id: string;
   parent: string | null;
   label: string;
+  openedOn?:string;closedOn?:string;
   opening: string;
   closing: string;
   targets: DraftTarget[];
@@ -84,7 +87,8 @@ export function draftParts(parts: Part[], repeat: boolean, consecutive: boolean)
       p.method === 'meter'
         ? p.meters.map((m) => ({
             ...m,
-            opening: repeat && !consecutive ? '' : String((repeat ? m.closing : m.opening) / 1000),
+            openedOn:repeat?(consecutive?m.closedOn:''):m.openedOn,closedOn:repeat?'':m.closedOn,
+            opening: repeat && (!consecutive || m.closing===undefined) ? '' : String((repeat ? m.closing : m.opening) / 1000),
             closing: repeat ? '' : String(m.closing / 1000),
             targets: copyTargets(m.targets),
             weighted: m.split === 'percent',
@@ -117,7 +121,7 @@ export function prepareParts(drafts: DraftPart[], title: string, total: number):
       ...common,
       method: p.method,
       meters: p.meters.map((m) => ({
-        ...m,
+        ...m,openedOn:m.openedOn||undefined,closedOn:m.closedOn||undefined,
         split: m.weighted ? 'percent' : 'equal',
         opening: scaled(m.opening, 3, 'opening reading'),
         closing: scaled(m.closing, 3, 'closing reading'),

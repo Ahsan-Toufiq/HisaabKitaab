@@ -56,7 +56,17 @@ All routes below use the existing authenticated `/api/hk` namespace. Staff with 
 | POST /supplier-payments/:id/reverse | Reverse a payment with a reason |
 | POST /shared-bills/:id/cancel | Remove unpaid shares with a reason and current version |
 
-Posting, revision, cancellation and payment writes require a UUID Idempotency-Key. Reapply the runtime grants after migrations 006–008.
+Posting, revision, cancellation and payment writes require a UUID Idempotency-Key. Reapply the scoped runtime grants after migrations.
+
+## Monthly utility and tenancy operations
+
+Use **Billing desk → Charge rules → New monthly utility rule** to configure participants and meter connections before the first supplier bill. **Monthly entries → Enter readings** collects the total and readings, with the last consecutive closing readings carried forward. **Edit split** sets an effective month for future changes. Existing one-time bills can be converted explicitly. Refund entries and credit rules reduce tenant dues. A supplier payment recorded for a tenant already generates its own credit.
+
+Use **Properties → unit → Move tenant out** to record departure, last rent month and who covers new utility charges from the departure month. An incoming-tenant share is held against the unit until the next lease opens. Its service month is retained and its charge appears on the incoming lease at or after its first billed month. Already-posted debts remain with their original lease. Actual stay dates and billed months are recorded separately.
+
+The security deposit register tracks agreed, received, returned and held amounts separately from rent. CNIC files belong to a lease and are available only to landlords through authenticated requests. Uploads are capped at 5 MiB. Images are decoded and re-encoded; PDF copies (up to four pages) are rasterized with a bounded Poppler process. Linux deployments require `poppler-utils` and `util-linux` in the runtime image. Include the isolated schema in database backups. Each newly issued tenant PDF contains the CNIC and phone stored on the lease. Issued PDF archives retain the original bytes and filename.
+
+Ledger filters combine month, property, unit, name, payment status and overdue balances. Outstanding totals use the same ledger calculation as the PDF. Past unpaid months keep their historical closing balance and carry forward to the next month. A paid stamp can coexist with an overpayment credit.
 
 ## Render deployment
 

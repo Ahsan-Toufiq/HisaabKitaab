@@ -1,3 +1,4 @@
+import { emptyFilters, LedgerFilters } from './ledger-filters';
 import { useState } from 'react';
 import { ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
 import { can, initials, money, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
@@ -11,7 +12,7 @@ const statuses = {
 
 type Action = 'payment' | 'expenses' | 'adjustment' | 'rent' | 'end' | 'note';
 const actionTitle: Record<Action, string> = {
-  note: 'Statement note', payment: 'Record payment', expenses: 'Add one-time expenses', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Set last lease month',
+  note: 'Statement note', payment: 'Record payment', expenses: 'Additional charges and refunds', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Move tenant out',
 };
 
 export function Ledgers({ session, month, setMonth, revision, refresh, notify }: {
@@ -20,17 +21,26 @@ export function Ledgers({ session, month, setMonth, revision, refresh, notify }:
 }) {
   const resident = session.user.role === 'resident';
   const list = useList();
-  const leases = useResource<Page<Lease>>(resident ? null : '/leases?' + list.params, session.token, revision);
+  const [filters, setFilters] = useState(emptyFilters);
+  const { property, unit, tenant, status, overdue } = filters;
+  const filtered = !!(list.search || property || tenant || status !== 'all' || overdue);
+  const query=new URLSearchParams(list.params);
+  query.set('month',month);query.set('status',status);query.set('tenant',tenant);query.set('overdue',overdue?'yes':'no');
+  if(property)query.set('property',property);if(unit)query.set('unit',unit);
+  const leases=useResource<Page<Lease>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
+  function resetPage(){list.change(1);choose(undefined);}
   const [chosen, choose] = useState<string>();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const active = resident ? session.user.lease_id : chosen ?? leases.data?.rows[0]?.id;
+  const active = resident ? session.user.lease_id : leases.data?.rows.find(l=>l.id===chosen)?.id ?? leases.data?.rows[0]?.id;
   return <div className={'ledger-layout' + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
     {!resident && <aside className="ledger-index">
       <div className="index-title"><p className="eyebrow">Tenant index</p><h2>Ledgers</h2></div>
       <SearchField value={list.search} change={next => { list.setSearch(next); choose(undefined); }} placeholder="Find a tenant or unit"/>
+      <LedgerFilters filters={filters} change={next => { setFilters(next); resetPage(); }} token={session.token} revision={revision}/>
+      {leases.data && <p className="quiet">{leases.data.count} ledgers · Outstanding PKR {money(leases.data.totalDue)}</p>}
       <Feedback {...leases} retry={refresh}/>
-      {leases.data?.rows.length === 0 && <Empty title={list.search ? 'No matching tenants' : 'No tenant ledgers yet'}>
-        {list.search ? 'Try a name, property, or unit.' : 'Add a property, unit, and lease to open your first ledger.'}</Empty>}
+      {leases.data?.rows.length === 0 && <Empty title={filtered ? 'No matching tenants' : 'No tenant ledgers yet'}>
+        {filtered ? 'Try another name or change the filters.' : 'Add a property, unit, and lease to open your first ledger.'}</Empty>}
       <div className="tenant-list">
         {leases.data?.rows.map(lease => <button key={lease.id} className={'tenant-row' + (active === lease.id ? ' selected' : '')}
           aria-pressed={active === lease.id} onClick={() => {
@@ -72,7 +82,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div><div className="eyebrow">{lease.property} <span>·</span> Unit {lease.label}</div><h2>{lease.resident}</h2>
         <p>{monthLabel(month)} statement{dueDate && <> · Due <time dateTime={dueDate}>{new Intl.DateTimeFormat('en-GB',
           { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(dueDate + 'T00:00:00Z'))}</time></>}</p></div>
-      <span className={'status ' + (overdue ? 'overdue' : current.status)}>{overdue ? 'Overdue' : statuses[current.status]}</span>
+      <span className={'status ' + (overdue ? 'overdue' : current.status)}>{overdue ? 'Overdue · ' : ''}{pending?'Pending entries':result.data.stamp?.label??statuses[current.status]}</span>
     </header>
     <div className="statement-period">
       <Label title="Statement month"><select value={month} onChange={event => setMonth(event.target.value)}>
@@ -95,7 +105,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </details>}
     <div className="button-row statement-actions">
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
-      {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Add expense</button>}
+      {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Charge or refund</button>}
       {showPdf && <PdfDownload key={id + month + revision} path={'/leases/' + id + '/invoice?month=' + month} token={session.token}
         filename={'hisaab-kitaab-' + month + '.pdf'} label="Download PDF" issue/>}
     </div>
@@ -107,7 +117,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     <div className="line-section">
       <h3><ReceiptText size={17}/> Itemized charges <span>PKR</span></h3>
       {current.items.length ? current.items.map((line, index) => <div className="statement-row" key={index}>
-        <span>{line.title}{line.kind === 'shared' && <small>Shared expense</small>}</span><strong>{money(line.amount)}</strong>
+        <span>{line.title}{line.kind==='refund' && <small>Tenant refund</small>}{line.kind === 'shared' && <small>Shared expense</small>}</span><strong>{money(line.amount)}</strong>
       </div>) : <p className="quiet">No new charges in this period.</p>}
     </div>
     <div className="line-section">
@@ -131,7 +141,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       <div className="button-row">
         <button className="button" onClick={() => setAction('rent')} disabled={!activeLease}>Schedule rent</button>
         <button className="button" onClick={() => setAction('adjustment')}>Adjust balance</button>
-        <button className="button" onClick={() => setAction('end')}>Set last month</button>
+        <button className="button" onClick={() => setAction('end')}>Move tenant out</button>
       </div>
     </details>}
     {action && <Dialog title={actionTitle[action]} close={() => setAction(undefined)}>
@@ -140,16 +150,16 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
         if (action === 'note') {
           await save(path + '/note', session.token, 'PUT', { month, body: value(form, 'body'), color: value(form, 'color') });
         } else if (action === 'expenses') {
-          const items = Array.from({ length: count }, (_, index) => ({ title: value(form, 'title-' + index), amount: amount(form, 'amount-' + index) }));
+          const items = Array.from({ length: count }, (_, index) => ({ title: value(form, 'title-' + index), credit:value(form,'effect-'+index)==='refund',amount: amount(form, 'amount-' + index) }));
           await save(path + '/expenses', session.token, 'POST', { month, items }, key);
         } else if (action === 'payment') {
-          await save(path + '/payment', session.token, 'POST', { month, amount: amount(form), receivedOn: value(form, 'received'), note: value(form, 'note') }, key);
+          await save(path + '/payment', session.token, 'POST', { month, amount: amount(form), receivedOn: value(form, 'received'), method:value(form,'method'), note: value(form, 'note') }, key);
         } else if (action === 'adjustment') {
-          await save(path + '/adjustment', session.token, 'POST', { month, amount: amount(form), note: value(form, 'note') }, key);
+          await save(path + '/adjustment', session.token, 'POST', { month, amount: amount(form)*(value(form,'effect')==='increase'?-1:1), note: value(form, 'note') }, key);
         } else if (action === 'rent') {
           await save(path + '/rent', session.token, 'POST', { month: value(form, 'effective'), amount: amount(form) });
         } else {
-          await save(path, session.token, 'PATCH', { end: value(form, 'effective') });
+          await save(path, session.token, 'PATCH', { end: value(form, 'effective'),moveOut:value(form,'moveOut'),utilities:value(form,'utilities') });
         }
         setAction(undefined); refresh(); notify('Ledger updated.');
       }}>
@@ -160,7 +170,8 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
         </> : action === 'expenses' ? <>
           <p className="quiet">{monthLabel(month)} · {lease.resident}</p>
           {Array.from({ length: count }, (_, index) => <div className="field-pair" key={index}>
-            <Label title="Charge description"><input name={'title-' + index} maxLength={120} required/></Label>
+            <Label title="Entry type"><select name={'effect-'+index}><option value="charge">Additional charge</option><option value="refund">Refund · reduce bill</option></select></Label>
+            <Label title="Description"><input name={'title-' + index} maxLength={120} required/></Label>
             <MoneyField field={'amount-' + index}/>
           </div>)}
           <button type="button" className="text-button" disabled={count >= 30} onClick={() => setCount(count + 1)}><Plus size={15}/> Add another charge</button>
@@ -169,10 +180,13 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
           {(action === 'rent' || action === 'end') && <Label title={action === 'end' ? 'Last billed month' : 'Effective month'}>
             <input type="month" name="effective" defaultValue={month} min={lease.start_month.slice(0, 7)} max={lease.end_month?.slice(0, 7)} required/>
           </Label>}
-          {action !== 'end' && <MoneyField title={action === 'adjustment' ? 'Signed adjustment (PKR)' : 'Amount (PKR)'} allowNegative={action === 'adjustment'}/>}
+          {action==='end' && <><Label title="Move-out date"><input type="date" name="moveOut" required/></Label><Label title="New utility charges for the move-out month"><select name="utilities"><option value="outgoing">Departing tenant</option><option value="property">Landlord covers</option><option value="incoming">Next occupying tenant</option></select></Label></>}
+          {action==='adjustment' && <Label title="Effect on tenant bill"><select name="effect"><option value="reduce">Reduce amount owed</option><option value="increase">Increase amount owed</option></select></Label>}
+          {action!=='end' && <MoneyField/>}
+          {action==='payment' && <Label title="Payment method"><select name="method"><option value="">Unspecified</option><option>Cash</option><option>Bank</option><option>Cheque</option><option>Other</option></select></Label>}
           {action === 'payment' && <Label title="Date received"><input type="date" name="received" defaultValue={today()} required/></Label>}
           {(action === 'payment' || action === 'adjustment') && <Label title={action === 'adjustment' ? 'Reason' : 'Reference or note'}
-            hint={action === 'adjustment' ? 'A positive amount reduces dues. A negative amount increases dues.' : undefined}>
+            >
             <textarea name="note" maxLength={500} required={action === 'adjustment'}/>
           </Label>}
         </>}

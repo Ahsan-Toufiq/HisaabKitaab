@@ -11,9 +11,9 @@ export type Invitation = SignInDetails & { code: string };
 export type Page<T> = { rows: T[]; more: boolean };
 export type Lease = { id: string; unit_id: string; resident: string; label: string; property: string; start_month: string; end_month: string | null };
 export type Property = { id: string; name: string; address: string; dueDay: number | null; paymentInstructions: string };
-export type Unit = { id: string; label: string };
+export type Unit = { id: string; floor?: string; label: string };
 export type Charge = {
-  id: string; title: string; kind: 'fixed' | 'variable'; property: string; amount: string | null;
+  id: string; title: string; kind: 'fixed' | 'variable'; credit:boolean; property: string; amount: string | null;
   entered: string | null; reading: string | null; interval_months: number;
   start_month: string; end_month: string | null; target_count: number;
 };
@@ -25,7 +25,7 @@ export type Statement = {
   activity: { kind: 'payment' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
-  overdue: boolean;
+  stamp:{label:string;date:string|null};overdue: boolean;
   statementMonths: string[];
   dueDate: string | null;
   paymentInstructions: string;
@@ -50,7 +50,7 @@ export class ApiError extends Error {
 async function request(path: string, token?: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
   if (token) headers.set('Authorization', 'Bearer ' + token);
-  if (options.body) headers.set('Content-Type', 'application/json');
+  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   let response: Response;
   try {
     response = await fetch(base + path, { ...options, headers, credentials: 'omit', cache: 'no-store' });
@@ -75,7 +75,11 @@ export async function save<T>(path: string, token: string, method: string, body:
   });
 }
 export async function fetchPdf(path: string, token: string, method: 'POST' | 'GET', signal: AbortSignal) {
-  return (await request(path, token, { method, signal })).blob();
+  const response=await request(path,token,{method,signal});
+  const disposition=response.headers.get('Content-Disposition')??'';
+  const encoded=/filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const filename=encoded?decodeURIComponent(encoded):/filename="([^"]+)"/i.exec(disposition)?.[1];
+  return {blob:await response.blob(),filename};
 }
 
 export function useResource<T>(path: string | null, token: string, revision = 0) {
@@ -105,3 +109,8 @@ export const monthLabel = (period: string) => new Intl.DateTimeFormat('en', {
   month: 'long', year: 'numeric', timeZone: 'UTC',
 }).format(new Date(period.slice(0, 7) + '-01T00:00:00Z'));
 export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+
+export async function identityFile(path:string,token:string,method:string,file?:File){
+  const response=await request(path,token,{method,body:file,headers:file?{'Content-Type':file.type}:{}});
+  if(method==='GET') return response.blob();
+}

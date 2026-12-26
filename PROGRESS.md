@@ -1,9 +1,16 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Live on Render with shared expenses, API 0.3.0 (Dani 99a686c), migrations 006–008 and frontend 0dadc20.
-Eight automated tests passed. Verified desktop/mobile split, direct tenant payment, PDF and next-month posting on production.
-Next: configure a custom domain when selected. Product rename deferred by request.
+Production migrations 009–013 applied. New collections API passes an authenticated live check.
+Next: verify the updated frontend, production CNIC/PDF workflows and the four-flat demo.
+
+## Tenant operations release
+- [x] Move-in/out, floor, deposits and identity documents
+- [x] Monthly metered rules, refunds and credits
+- [x] Ledger filters, PDF breakdown, settlement stamps and names
+- [x] PostgreSQL, browser workflows and PDF rendering
+- [~] Deployment and live verification
+- [ ] Four-flat demo and downloadable statement
 
 ## Shared expenses and rebrand
 - [x] Review current workflows and present implementation plan

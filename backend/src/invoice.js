@@ -1,3 +1,4 @@
+import {utilityLines} from './statement-details.js';
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +19,7 @@ const paper = '#f7f4ed';
 const rule = '#ded9ce';
 const softBlue = '#eef1f6';
 
-export function renderInvoice({ lease, current, note, dueDate, paymentInstructions }) {
+export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details,stamp }) {
   const provisional = current.status === 'draft';
   const title = provisional ? 'Provisional rent statement' : 'Rent statement';
   const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
@@ -82,9 +83,13 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const propertyX = left + column + 22;
   label('BILLED TO', left, y, column);
   label('PROPERTY / UNIT', propertyX, y, column);
-  const tenantEnd = text(singleLine(lease.resident), left, y + 15, column, { size: 12 });
+  let tenantEnd = text(singleLine(lease.resident), left, y + 15, column, { size: 12 });
+  if(details){
+    tenantEnd=text('CNIC · '+(details.cnic||'—'),left,tenantEnd+3,column,{size:9,color:muted});
+    tenantEnd=text('Phone · '+(details.phone||'—'),left,tenantEnd+2,column,{size:9,color:muted});
+  }
   let propertyEnd = text(singleLine(lease.property), propertyX, y + 15, column, { size: 12 });
-  propertyEnd = text('Unit ' + singleLine(lease.label), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
+  propertyEnd = text('Unit ' + singleLine(lease.label)+(lease.floor?' · '+singleLine(lease.floor):''), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
   if (lease.address) propertyEnd = text(singleLine(lease.address), propertyX, propertyEnd + 2, column, { size: 9, color: muted });
   y = Math.max(tenantEnd, propertyEnd) + 17;
 
@@ -92,7 +97,9 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const balance = 'PKR ' + amount(Math.abs(current.balance));
   const summary = [
     [current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Opening credit' : 'Opening balance', Math.abs(current.opening)],
-    ['New charges', current.charges],
+    ['Charges before refunds',current.items.filter(i=>i.amount>=0).reduce((s,i)=>s+i.amount,0)],
+    ['Tenant refunds', current.items.reduce((sum, item) => sum + Math.max(0, -item.amount), 0)],
+    ['Net before payments',current.charges-current.opening],
     ['Payments received', current.paid],
     ...(current.supplierCredits ? [['Paid to suppliers', current.supplierCredits]] : []),
     ...(current.adjustments ? [['Net adjustments', current.adjustments]] : []),
@@ -146,6 +153,12 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     y += 16;
   }
 
+  if(stamp){
+    fit(37);
+    doc.roundedRect(left,y,width,27,3).lineWidth(.7).strokeColor(brass).stroke();
+    text(stamp.label.toUpperCase()+(stamp.date?'  ·  '+dueDates.format(new Date(stamp.date+'T00:00:00Z')):''),left+10,y+7,width-20,{size:10,color:ink});
+    y+=40;
+  }
   if (provisional) {
     const pendingRows = current.missing.map(name => ['Awaiting ' + singleLine(name)]);
     if (current.earlierMissing) pendingRows.push([
@@ -157,8 +170,13 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   section('Itemized charges', current.items.map(item => [
     singleLine(item.title) + (item.kind === 'shared' ? ' (shared)' : ''), item.amount,
   ]), { values: true, empty: 'No new charges for this period.' });
+  for(const bill of details?.bills??[]) section('Utility calculation',utilityLines(bill,lease.unit_id),{compact:true});
+  if(details && (Number(details.deposit_agreed)||details.deposits.length)){
+    const held=details.deposits.reduce((sum,d)=>sum+Number(d.amount)*(d.kind==='received'?1:-1),0);
+    section('Security deposit', [['Agreed deposit',Number(details.deposit_agreed)],...details.deposits.filter(d=>d.occurred_on.startsWith(current.month)).map(d=>[d.occurred_on+' · '+(d.kind==='received'?'Received':'Returned'),Number(d.amount)]),['Held at month end',held]],{values:true});
+  }
   section('Payments and adjustments', current.activity.map(movement => [
-    [movement.kind === 'payment' ? 'Payment received' : movement.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment', movement.received_on,
+    [movement.kind === 'payment' ? 'Payment received' : movement.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment', movement.method,movement.received_on,
       movement.note && singleLine(movement.note)].filter(Boolean).join(' / '), movement.amount,
   ]), { values: true, empty: 'No payments or adjustments recorded for this period.' });
   const paragraphs = body => body.split(/\r?\n/).map(singleLine).filter(Boolean).map(line => [line]);

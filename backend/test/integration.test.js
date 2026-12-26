@@ -323,6 +323,66 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     await post('/shared-bills',staff,repeated,201,randomUUID());
   });
 
+  await t.test('monthly utilities, turnover, deposits, refunds, identity access and collections',async()=>{
+    const prop=await post('/properties',admin,{name:'Maple House',address:'Test Road',dueDay:5});
+    const unit=await post('/properties/'+prop.id+'/units',admin,{label:'Apartment 1',floor:'First floor'});
+    const account=await post('/leases',admin,{unitId:unit.id,propertyId:prop.id,resident:'Former resident',start:'2025-01',moveIn:'2025-01-10',amount:100000,depositAgreed:200000});
+    const path='/leases/'+account.id;
+    const dep=path+'/deposit';
+    await post(dep,staff,{kind:'received',amount:150000,on:'2025-01-10'},403,randomUUID());
+    await post(dep,admin,{kind:'received',amount:150000,on:'2025-01-10'},201,randomUUID());
+    await post(dep,admin,{kind:'returned',amount:150001,on:'2025-02-10'},422,randomUUID());
+    await post(dep,admin,{kind:'returned',amount:40000,on:'2025-02-10'},201,randomUUID());
+    assert.equal((await request(dep,{token:admin})).events.length,2);
+    const pdf=await post(path+'/invoice?month=2025-01',admin,undefined,200);
+    const file=path+'/cnic/document';
+    async function upload(token,data,type='application/pdf'){
+      return fetch(base+'/api/hk'+file,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':type},body:data});
+    }
+    assert.equal((await upload(staff,pdf)).status,403);
+    assert.equal((await upload(outsider,pdf)).status,404);
+    assert.equal((await upload(admin,Buffer.from('unrecognized'))).status,422);
+    assert.equal((await upload(admin,pdf)).status,204);
+    await request(file,{token:staff,status:403});
+    const savedCopy=await request(file,{token:admin});assert.notDeepEqual(savedCopy,pdf);
+    await request(file,{method:'DELETE',token:admin,status:204});
+    await request(file,{token:admin,status:404});
+    await post('/charges',admin,{propertyId:prop.id,title:'Monthly rebate',kind:'fixed',credit:true,amount:5000,interval:1,start:'2025-01',split:'equal',targets:[{unitId:unit.id,weight:1}]});
+    await post(path+'/expenses',admin,{month:'2025-01',items:[{title:'Refund due',credit:true,amount:10000}]},201,randomUUID());
+    const meter={id:randomUUID(),label:'Motor',parent:null,opening:1000,closing:2000,targets:[{unit:unit.id,weight:1}]};
+    const bill={propertyId:prop.id,month:'2025-01',title:'Pump electricity',total:20000,parts:[{method:'meter',label:'Motor',amount:20000,meters:[meter]}]};
+    async function checked(payload){return {...payload,confirmation:(await post('/shared-bills/preview',admin,payload,200)).confirmation};}
+    const rule=await post('/utility-templates',admin,{propertyId:prop.id,start:bill.month,title:bill.title,occupiedOnly:true,parts:[{method:'meter',label:'Motor',meters:[{...meter,split:'equal'}]}]},201,randomUUID());
+    const firstDue=(await request('/utility-rules?month=2025-01&view=due',{token:staff})).rows.find(r=>r.ruleId===rule.id);
+    assert.equal(firstDue.fresh,true);
+    const setup=await request('/utility-templates/'+rule.id,{token:staff});assert.equal(setup.title,bill.title);
+    const first=await post('/shared-bills',staff,{...await checked(bill),ruleId:rule.id},201,randomUUID());
+    assert.ok((await request('/utility-rules?month=2025-02&view=due',{token:staff})).rows.some(r=>r.id===first.id));
+    const jan=(await request(path+'/ledger?month=2025-01',{token:admin}));
+    assert.equal(jan.current.balance,-105000);
+    assert.equal(jan.stamp.label,'Closed without payment');
+    const feb=await request(path+'/ledger?month=2025-02',{token:admin});
+    assert.ok(feb.current.missing.includes(bill.title));
+    await post(path+'/payment',admin,{month:'2025-01',receivedOn:'2025-01-22',amount:85000,method:'Bank'},201,randomUUID());
+    const collection='/collections?month=2025-01&property='+prop.id+'&status=partial&overdue=yes';
+    const filtered=await request(collection,{token:admin});
+    assert.equal(filtered.count,1);
+    assert.equal(filtered.totalDue,20000);
+    assert.equal((await request(collection,{token:outsider})).count,0);
+    await request(collection,{token:aliceToken,status:403});
+    await patch(path,admin,{end:'2025-01',moveOut:'2025-02-05',utilities:'incoming'});
+    const next={...bill,month:'2025-02',reuseFrom:first.id};
+    const later=await post('/shared-bills',staff,await checked(next),201,randomUUID());
+    assert.match((await request('/shared-bills/'+later.id,{token:admin})).shares[0].recipient,/incoming/);
+    const newLease=await post('/leases',admin,{unitId:unit.id,propertyId:prop.id,resident:'Incoming resident',start:'2025-03',moveIn:'2025-02-06',amount:120000});
+    const march=await request('/leases/'+newLease.id+'/ledger?month=2025-03',{token:admin});
+    assert.equal(march.current.opening,0);
+    assert.equal(march.current.charges,135000);
+    assert.equal((await request(path+'/ledger?month=2025-02',{token:admin})).current.balance,-20000);
+    await put('/shared-bills/'+later.id+'/schedule',admin,{end:'2025-02'});
+    assert.ok(!(await request('/utility-rules?month=2025-03&view=due',{token:staff})).rows.some(r=>r.id===later.id));
+  });
+
   await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
   await request('/me', { token: aliceToken, status: 401 });
   await request('/me', { token: outsider });

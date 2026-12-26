@@ -1,3 +1,4 @@
+import {UtilityRules} from './utility-rules';
 import { SharedExpenses } from './shared-expenses';
 import { useState } from 'react';
 import { CalendarDays, Plus, ReceiptText } from 'lucide-react';
@@ -6,31 +7,29 @@ import { PropertyPicker, type ScreenProps } from './properties';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, PageNav, SearchField, useList, value } from './ui';
 
 export function Billing({ session, month, revision, refresh, notify }: ScreenProps) {
-  const [mode, setMode] = useState<'variable' | 'rules' | 'shared'>('variable');
+  const [mode, setMode] = useState<'variable' | 'rules'>('variable');
   const [page, setPage] = useState(1);
   const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge }>();
   const token = session.token;
   const admin = session.user.role === 'admin';
-  const result = useResource<Page<Charge>>(mode === 'shared' ? null : '/charges?' + new URLSearchParams({ month, mode, page: String(page) }), token, revision);
+  const result = useResource<Page<Charge>>('/charges?' + new URLSearchParams({ month, mode, page: String(page) }), token, revision);
   const done = (message: string) => { open(undefined); refresh(); notify(message); };
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">{monthLabel(month)}</p><h2>Billing desk</h2>
       <p>Enter utility amounts and manage scheduled charges.</p></div>
-      {admin && mode !== 'shared' && <button className="button primary" onClick={() => open({ kind: 'new' })}><Plus size={16}/> New charge rule</button>}
+      {admin && <button className="button primary" onClick={() => open({ kind: 'new' })}><Plus size={16}/> New charge rule</button>}
     </div>
     <div className="segmented" aria-label="Billing views">
       <button aria-pressed={mode === 'variable'} onClick={() => { setMode('variable'); setPage(1); }}><ReceiptText size={16}/> Monthly entries</button>
       <button aria-pressed={mode === 'rules'} onClick={() => { setMode('rules'); setPage(1); }}><CalendarDays size={16}/> Charge rules</button>
-      <button aria-pressed={mode === 'shared'} onClick={() => { setMode('shared'); setPage(1); }}>Shared expenses</button>
     </div>
-    {mode === 'shared' && <SharedExpenses key={month} {...{session,month,revision,refresh,notify}}/>}
     <Feedback {...result} retry={refresh}/>
     {result.data?.rows.length === 0 && <Empty title={mode === 'variable' ? 'No variable charges scheduled' : 'No charge rules yet'}>
       {mode === 'variable' ? 'Variable utilities scheduled for this month will appear here.' : 'Add a fixed or variable charge for one or more units.'}
     </Empty>}
     <div className="data-list">
       {result.data?.rows.map(row => <div className="data-row" key={row.id}>
-        <div><strong>{row.title}</strong><small>{row.property} · {row.target_count} {row.target_count === 1 ? 'unit' : 'units'}</small></div>
+        <div><strong>{row.title}{row.credit && " · Credit"}</strong><small>{row.property} · {row.target_count} {row.target_count === 1 ? 'unit' : 'units'}</small></div>
         {mode === 'variable' ? <>
           <span className={'status ' + (row.entered === null ? 'draft' : 'settled')}>{row.entered === null ? 'Needs amount' : 'PKR ' + money(row.entered)}</span>
           {can(session.user, 'billing') && <button className="button small" onClick={() => open({ kind: 'entry', charge: row })}>{row.entered === null ? 'Enter amount' : 'Edit amount'}</button>}
@@ -42,6 +41,8 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
       </div>)}
     </div>
     <PageNav page={page} more={Boolean(result.data?.more)} change={setPage}/>
+    <UtilityRules key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
+    {mode==='variable' && <SharedExpenses key={month} {...{session,month,revision,refresh,notify}}/>}
     {edit?.kind === 'new' && <Dialog title="New charge rule" close={() => open(undefined)}>
       <RuleForm token={token} month={month} done={() => done('Charge rule added.')}/>
     </Dialog>}
@@ -93,11 +94,12 @@ function RuleForm({ token, month, done }: { token: string; month: string; done: 
       return { unitId: unit.id, leaseId, weight: split === 'equal' ? 1 : Math.round(Number(weight) * 100) };
     });
     await save('/charges', token, 'POST', {
-      propertyId: property, title: value(form, 'title'), kind, amount: kind === 'fixed' ? amount(form) : undefined,
+      propertyId: property, title: value(form, 'title'),credit:value(form,'effect')==='credit', kind, amount: kind === 'fixed' ? amount(form) : undefined,
       start: value(form, 'start'), end: value(form, 'end') || undefined, interval: Number(value(form, 'interval')), split, targets,
     });
     done();
   }}>
+    <Label title="Effect on monthly bill"><select name="effect"><option value="charge">Charge tenant</option><option value="credit">Credit tenant · reduce bill</option></select></Label>
     <Label title="Description"><input name="title" maxLength={120} required placeholder="e.g. Common-area electricity"/></Label>
     <PropertyPicker token={token} current={property} change={id => {
       setProperty(id); setSelection({}); list.setSearch(''); list.change(1);

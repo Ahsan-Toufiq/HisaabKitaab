@@ -37,8 +37,9 @@ function forMonth(rows) {
   return grouped;
 }
 
-export function calculateLedger({ lease, terms, rules, entries, expenses, movements }, through) {
+export function calculateLedger({ lease, terms, rules, entries, expenses, movements,pending=[] }, through) {
   const entriesByPeriod = new Map(entries.map(row => [row.rule_id + row.month.slice(0, 7), row]));
+  const pendingMonths=forMonth(pending);
   const expenseMonths = forMonth(expenses);
   const movementMonths = forMonth(movements);
   const start = indexMonth(lease.start_month);
@@ -52,7 +53,7 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     const month = labelMonth(index);
     const opening = balance;
     const items = [];
-    const missing = [];
+    const missing = (pendingMonths.get(month)??[]).map(row=>row.title);
     const active = !lease.end_month || month <= lease.end_month.slice(0, 7);
     while (terms[termIndex + 1]?.effective_month.slice(0, 7) <= month) termIndex++;
 
@@ -67,11 +68,11 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
         }
         const total = Number(entry?.amount ?? rule.amount);
         const amount = allocate(total, rule.targets).get(lease.unit_id);
-        items.push({ title: rule.title, kind: rule.targets.length > 1 ? 'shared' : rule.kind, amount });
+        items.push({ title: rule.title, kind: rule.credit ? 'refund' : rule.targets.length > 1 ? 'shared' : rule.kind, amount: rule.credit ? -amount : amount });
       }
-      for (const expense of expenseMonths.get(month) ?? []) {
+    }
+    for (const expense of expenseMonths.get(month) ?? []) {
         items.push({ title: expense.title, kind: expense.kind ?? 'expense', amount: Number(expense.amount) });
-      }
     }
 
     const activity = (movementMonths.get(month) ?? []).map(row => ({ ...row, amount: Number(row.amount) }));

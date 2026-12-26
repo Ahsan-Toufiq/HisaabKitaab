@@ -12,3 +12,9 @@ GRANT UPDATE ON hisaab_kitaab.properties, hisaab_kitaab.units, hisaab_kitaab.ren
 GRANT UPDATE (title,total,version,recipe) ON hisaab_kitaab.shared_bills TO hk_runtime;
 GRANT UPDATE (void_reason) ON hisaab_kitaab.supplier_payments TO hk_runtime;
 GRANT UPDATE (cancelled_reason) ON hisaab_kitaab.shared_bills TO hk_runtime;
+GRANT UPDATE(content,media_type), DELETE ON hisaab_kitaab.identity_files TO hk_runtime;
+GRANT UPDATE(end_month) ON hisaab_kitaab.utility_schedules TO hk_runtime;
+GRANT UPDATE(incoming_id) ON hisaab_kitaab.handovers TO hk_runtime;
+GRANT UPDATE(occupied_only,applied_recipe) ON hisaab_kitaab.shared_bills TO hk_runtime;
+GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_schedules TO hk_runtime;
+GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_revisions TO hk_runtime;

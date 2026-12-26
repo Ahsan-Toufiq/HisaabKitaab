@@ -288,3 +288,13 @@ dialog::backdrop { background: #16203378; }
 
 .pdf-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pdf-download a { color: var(--ink-soft); font-size: .78rem; text-underline-offset: 3px; }
+
+.ledger-filters { margin: 12px 0; border-block: 1px solid var(--rule); }
+.ledger-filters summary { display: flex; align-items: center; gap: 8px; min-height: 42px; cursor: pointer; font-size: .8rem; font-weight: 700; }
+.ledger-filters summary::-webkit-details-marker { display: none; }
+.ledger-filters summary::after { content: '+'; margin-left: auto; }
+.ledger-filters[open] summary::after { content: '−'; }
+.ledger-filters summary b { font-size: .72rem; font-variant-numeric: tabular-nums; }
+.filter-fields { display: grid; gap: 12px; padding: 3px 0 16px; }
+.filter-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .78rem; }
+.filter-actions label { display: flex; align-items: center; gap: 6px; }

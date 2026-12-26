@@ -1,6 +1,7 @@
+import { IdentityFiles,TenancyFinance } from './tenancy-finance';
 import { useState } from 'react';
 import { Building2, ChevronRight, DoorOpen, Plus } from 'lucide-react';
-import { money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
+import { identityFile, money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, SearchField, useList, value } from './ui';
 
 export type ScreenProps = {
@@ -60,7 +61,7 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
 }
 
 type Occupancy = { id: string; resident: string; start_month: string; end_month: string | null; phone: string | null;
-  cnic: string | null; terms: { month: string; amount: number }[] };
+  move_in:string|null;move_out:string|null;deposit_agreed:string;cnic: string | null; terms: { month: string; amount: number }[] };
 
 function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { property: Property; editProperty: () => void }) {
   const { session, revision, refresh, notify } = props;
@@ -91,13 +92,14 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
     {selected && <UnitDetails key={selected.id} {...props} unit={selected} property={property} editUnit={() => setEdit(selected)}/>}
     {edit && <Dialog title={edit === 'new' ? 'Add unit' : 'Edit unit'} close={() => setEdit(undefined)}>
       <EditForm submit={async form => {
-        const body = { label: value(form, 'label') };
+        const body = { label: value(form, 'label'),floor:value(form,'floor') };
         if (edit === 'new') {
           const unit = await save<Unit>('/properties/' + property.id + '/units', token, 'POST', body);
           choose(unit.id); list.setSearch(''); list.change(1);
         } else await save('/units/' + edit.id, token, 'PATCH', body);
         setEdit(undefined); refresh(); notify('Unit saved.');
       }}>
+        <Label title="Floor (optional)"><input name="floor" defaultValue={edit==='new'?'':edit.floor} maxLength={80}/></Label>
         <Label title="Unit label"><input name="label" defaultValue={edit === 'new' ? '' : edit.label} maxLength={120} required/></Label>
       </EditForm>
     </Dialog>}
@@ -109,41 +111,63 @@ function UnitDetails({ unit, property, editUnit, month, session, revision, refre
   const list = useList();
   const leases = useResource<Page<Occupancy>>('/units/' + unit.id + '/leases?' + list.params, session.token, revision);
   const [edit, setEdit] = useState<Occupancy | 'new'>();
+  const [uploadIssue, setUploadIssue] = useState('');
+  const [leaving,setLeaving]=useState<Occupancy>();
   const existing = edit && edit !== 'new' ? edit : undefined;
   const admin = session.user.role === 'admin';
   return <section className="line-section">
-    <h3>Unit {unit.label}</h3>
+    <h3>Unit {unit.label}{unit.floor && " · "+unit.floor}</h3>
     {admin && <div className="button-row"><button className="button small" onClick={editUnit}>Edit unit</button>
-      <button className="button small" onClick={() => setEdit('new')}><Plus size={15}/> {leases.data?.rows.length ? 'Add another lease' : 'Add lease'}</button></div>}
+      <button className="button small" onClick={() => setEdit('new')}><Plus size={15}/> Move tenant in</button></div>}
     <Feedback {...leases} retry={refresh}/>
+    {uploadIssue && <p role="alert">{uploadIssue}</p>}
     {leases.data?.rows.length === 0 && <p className="quiet">No lease recorded for this unit.</p>}
     {leases.data?.rows.map(lease => <article className="occupancy" key={lease.id}>
       <div className="statement-row"><strong>{lease.resident}</strong>
         {admin && <button className="button small" onClick={() => setEdit(lease)}>Edit lease</button>}</div>
-      <dl><dt>Billed from</dt><dd>{monthLabel(lease.start_month)}</dd>
+      {admin && !lease.end_month && <button className="text-button" onClick={()=>setLeaving(lease)}>Move tenant out</button>}
+      <dl><dt>Occupancy</dt><dd>{lease.move_in || lease.start_month.slice(0,7)} — {lease.move_out || lease.end_month?.slice(0,7) || 'Ongoing'}</dd><dt>Billed from</dt><dd>{monthLabel(lease.start_month)}</dd>
         <dt>Through</dt><dd>{lease.end_month ? monthLabel(lease.end_month) : 'Ongoing'}</dd>
         {lease.terms.map(term => <div className="rent-term" key={term.month}><dt>Rent from {monthLabel(term.month)}</dt><dd>PKR {money(term.amount)}</dd></div>)}
         {admin && <><dt>CNIC</dt><dd>{lease.cnic || '—'}</dd><dt>Phone</dt><dd>{lease.phone || '—'}</dd></>}
       </dl>
+      {admin && <><IdentityFiles id={lease.id} token={session.token} revision={revision} refresh={refresh}/><TenancyFinance id={lease.id} token={session.token} revision={revision} refresh={refresh}/></>}
     </article>)}
     <PagedFooter list={list} data={leases.data}/>
+    {leaving && <Dialog title={'Move out · '+leaving.resident} close={()=>setLeaving(undefined)}><EditForm label="Record move-out" submit={async f=>{
+      await save('/leases/'+leaving.id,session.token,'PATCH',{end:value(f,'end'),moveOut:value(f,'on'),utilities:value(f,'utilities')});setLeaving(undefined);refresh();notify('Move-out recorded.');
+    }}><Label title="Move-out date"><input type="date" name="on" required/></Label><Label title="New utility charges for the move-out month" hint="Posted bills keep their existing allocation. A share assigned to the next tenant waits until their lease is opened."><select name="utilities"><option value="outgoing">Departing tenant</option><option value="property">Landlord covers</option><option value="incoming">Next occupying tenant</option></select></Label><Label title="Last month charged rent"><input type="month" name="end" defaultValue={month} required/></Label></EditForm></Dialog>}
     {edit && <Dialog title={(existing ? 'Edit lease' : 'Add lease') + ' · ' + unit.label} close={() => setEdit(undefined)}>
       <EditForm submit={async form => {
         const body = { resident: value(form, 'resident'), start: value(form, 'start'), end: value(form, 'end') || undefined,
-          cnic: value(form, 'cnic'), phone: value(form, 'phone'), amount: amount(form) };
+          moveIn:value(form,'moveIn') || null,moveOut:value(form,'moveOut') || null,depositAgreed:amount(form,'deposit'),cnic: value(form, 'cnic'), phone: value(form, 'phone'), amount: amount(form) };
         if (existing) await save('/leases/' + existing.id + '/details', session.token, 'PUT', body);
-        else await save('/leases', session.token, 'POST', { ...body, propertyId: property.id, unitId: unit.id });
+        else {
+          const file = form.get('identity');
+          if (file instanceof File && file.size > 5242880) throw Error('Choose a CNIC copy up to 5 MB.');
+          const lease = await save<{id:string}>('/leases', session.token, 'POST', { ...body, propertyId: property.id, unitId: unit.id });
+          setUploadIssue('');
+          if (file instanceof File && file.size) {
+            try { await identityFile('/leases/' + lease.id + '/cnic/document', session.token, 'PUT', file); }
+            catch (error) { setUploadIssue('Lease saved. CNIC upload failed. ' + (error as Error).message + ' Retry under CNIC attachments.'); }
+          }
+        }
         setEdit(undefined); refresh(); notify('Lease saved.');
       }}>
         <Label title="Tenant name"><input name="resident" defaultValue={existing?.resident} maxLength={120} required/></Label>
         <div className="field-pair"><Label title="CNIC (optional)" hint="13 digits, with or without dashes.">
           <input name="cnic" defaultValue={existing?.cnic ?? ''} placeholder="12345-1234567-1" maxLength={15}/></Label>
           <Label title="Phone (optional)"><input type="tel" name="phone" defaultValue={existing?.phone ?? ''} maxLength={24}/></Label></div>
+        {!existing && <Label title="CNIC copy (optional)" hint="Upload a PDF of up to four pages, JPEG or PNG. Maximum 5 MB.">
+          <input type="file" name="identity" accept="application/pdf,image/jpeg,image/png"/></Label>}
         <div className="field-pair">
           <Label title="First billed month" hint="Rent accrues from this month, including past months.">
             <input type="month" name="start" defaultValue={existing?.start_month.slice(0,7) ?? month} required/></Label>
           <Label title="Last billed month (optional)"><input type="month" name="end" defaultValue={existing?.end_month?.slice(0,7)}/></Label>
         </div>
+        <div className="field-pair"><Label title="Move-in date"><input type="date" name="moveIn" defaultValue={existing?.move_in??''}/></Label>
+          <Label title="Move-out date (optional)"><input type="date" name="moveOut" defaultValue={existing?.move_out??''}/></Label></div>
+        <MoneyField field="deposit" title="Agreed security deposit (PKR)" initial={String(Number(existing?.deposit_agreed??0)/100)}/>
         <MoneyField title="Initial monthly rent (PKR)" initial={existing ? (existing.terms[0].amount / 100).toFixed(2) : undefined}/>
         {existing && <p className="quiet">Changing the initial rent recalculates bills from the first month. For a later increase, use Schedule rent in the tenant ledger.</p>}
       </EditForm>

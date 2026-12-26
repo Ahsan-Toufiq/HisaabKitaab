@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { allocate } from './billing.js';
 import { HttpError } from './errors.js';
-import { cents, month, name, uuid } from './validation.js';
+import { cents, month, name, uuid, date } from './validation.js';
 
-const recipients = z
+export const recipients = z
   .array(
     z.object({
       unit: z.union([uuid, z.literal('property')]),
@@ -16,6 +16,7 @@ const meter = z.object({
   id: uuid,
   parent: uuid.nullable(),
   label: name,
+  openedOn:date.optional(),closedOn:date.optional(),
   opening: reading,
   closing: reading,
   split: z.enum(['equal', 'percent']).default('equal'),
@@ -30,7 +31,7 @@ export const billInput = z.object({
   title: name,
   propertyId: uuid,
   month,
-  total: cents.min(1),
+  occupiedOnly:z.boolean().default(false),total: cents.min(1),
   parts: z.array(component).min(1).max(30),
 });
 const invalid = (message) => {
@@ -49,6 +50,7 @@ function metered(part) {
   const buckets = new Map();
   for (const m of part.meters) {
     if (buckets.has(m.id)) invalid('Each meter needs a unique identifier.');
+    if(m.openedOn && m.closedOn && m.closedOn<m.openedOn) invalid('The closing reading date precedes the opening date.');
     const used = m.closing - m.opening;
     if (used < 0) invalid(m.label + ' closes below its opening reading.');
     if (m.parent) {
