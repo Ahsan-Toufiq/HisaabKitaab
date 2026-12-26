@@ -1,15 +1,15 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Migrations 006–008 and scoped runtime grants applied in production. Dani release 99a686c is deploying API 0.3.0.
-Eight automated tests passed. Desktop/mobile entry, tenant settlement, next-period reuse and the rendered PDF verified locally.
-Next: confirm the live setups endpoint, publish the static bundle and verify a complete issue/payment/reuse cycle in a temporary workspace.
+Live on Render with shared expenses, API 0.3.0 (Dani 99a686c), migrations 006–008 and frontend 0dadc20.
+Eight automated tests passed. Verified desktop/mobile split, direct tenant payment, PDF and next-month posting on production.
+Next: configure a custom domain when selected. Product rename deferred by request.
 
 ## Shared expenses and rebrand
 - [x] Review current workflows and present implementation plan
 - [x] Schema, allocation, settlements and statement integration
 - [x] Monthly desk, reusable setups and responsive previews
-- [~] Regression, PostgreSQL, browser and release verification
+- [x] Regression, PostgreSQL, browser and release verification
 - [x] Rename deferred at user request
 
 ## Current release
