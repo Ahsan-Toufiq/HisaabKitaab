@@ -1,8 +1,8 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Production migrations 014–015 and scoped demo correction applied; original PDFs retained. All 16 local tests and desktop/mobile workflow checks passed.
-Next: verify API 0.5.0, the deployed SPA asset and live billing/tenancy workflows.
+API 0.5.0 and SPA live. Migrations 014–015, 16 local tests, live desktop/mobile workflows and fixture cleanup verified.
+Next review: Tenant ledgers → December 2026 → Sample · Mira → Download PDF. Optional custom hostname awaits domain selection.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only
@@ -10,7 +10,7 @@ Next: verify API 0.5.0, the deployed SPA asset and live billing/tenancy workflow
 - [x] Deposit increases, deductions, resident register and private lease agreement
 - [x] Property history, activity search, floor choices, move-out defaults and arrears trace
 - [x] Combined reading periods, overlap protection and missing-month links
-- [ ] Production and corrected demo verification
+- [x] Live API, web bundle, host health, archived demo PDF and browser verification
 
 ## Tenant operations release
 - [x] Move-in/out, floor, deposits and identity documents
