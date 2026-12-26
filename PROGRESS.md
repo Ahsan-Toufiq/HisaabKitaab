@@ -1,12 +1,12 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-0.5 release candidate. Migrations 014–015, 14 local tests, browser workflows and a one-page four-flat PDF verified.
-Next: deploy backend and SPA, apply the audited demo correction and verify live workflows.
+Production migrations 014–015 and scoped demo correction applied; original PDFs retained. All 16 local tests and desktop/mobile workflow checks passed.
+Next: verify API 0.5.0, the deployed SPA asset and live billing/tenancy workflows.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only
-- [~] Calculation-only meters and managed payments; demo correction pending
+- [x] Calculation-only meters, managed supplier payments and four-flat demo correction
 - [x] Deposit increases, deductions, resident register and private lease agreement
 - [x] Property history, activity search, floor choices, move-out defaults and arrears trace
 - [x] Combined reading periods, overlap protection and missing-month links
