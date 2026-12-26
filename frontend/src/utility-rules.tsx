@@ -8,7 +8,6 @@ import { Dialog, EditForm, Feedback, Label, PageNav, value } from './ui';
 type Rule = {
   id: string;
   ruleId: string;
-  fresh: boolean;
   title: string;
   property: string;
   month: string;
@@ -34,7 +33,6 @@ export function UtilityRules({
   );
   const [series, setSeries] = useState('');
   const [modify, setModify] = useState(false);
-  const [fresh, setFresh] = useState(false);
   const source = useResource<Detail>(
     id ? '/utility-templates/' + series + '?month=' + month : null,
     token,
@@ -46,7 +44,7 @@ export function UtilityRules({
     create(false);
     end(undefined);
     refresh();
-    notify('Utility schedule updated.');
+    notify(view === 'variable' ? 'Monthly utility posted.' : 'Utility schedule updated.');
   };
   return (
     <section className="line-section">
@@ -73,7 +71,6 @@ export function UtilityRules({
               onClick={() => {
                 setSeries(r.ruleId);
                 setModify(false);
-                setFresh(r.fresh);
                 select(r.id);
               }}
             >
@@ -117,7 +114,7 @@ export function UtilityRules({
           ) : source.data ? (
             <BillEditor
               ruleId={series}
-              fresh={fresh}
+              fresh={!source.data.previousId}
               editor={{ kind: 'reuse', bill: source.data }}
               token={token}
               month={month}
