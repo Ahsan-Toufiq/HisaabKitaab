@@ -1,7 +1,8 @@
 // Batch both collection searches and individual statements through the same historical inputs.
 export async function ledgerInputs(db, org, month, leases) {
   const result = await db.query(
-    `SELECT l.id,
+    `SELECT l.id,l.deposit_agreed AS initial_deposit,
+(SELECT coalesce(json_agg(d ORDER BY d.occurred_on,d.created_at,d.id),'[]'::json) FROM (SELECT id,kind,amount,occurred_on::text,note,created_at,to_char(greatest(occurred_on,l.start_month),'YYYY-MM') AS month FROM hisaab_kitaab.deposit_events WHERE org_id=l.org_id AND lease_id=l.id AND occurred_on<($2::date+interval '1 month')) d) AS deposits,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT effective_month::text, amount FROM hisaab_kitaab.rent_terms
     WHERE org_id=l.org_id AND lease_id=l.id AND effective_month<=$2::date ORDER BY effective_month) q) AS terms,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT r.id,r.title,r.credit,r.kind,r.amount,r.interval_months,r.start_month::text,r.end_month::text,
@@ -26,7 +27,7 @@ export async function ledgerInputs(db, org, month, leases) {
       FROM hisaab_kitaab.supplier_payments s JOIN hisaab_kitaab.shared_bills b ON b.org_id=s.org_id AND b.id=s.bill_id
       WHERE s.org_id=l.org_id AND s.lease_id=l.id AND s.void_reason IS NULL AND s.paid_on<($2::date+interval '1 month')
     ORDER BY month,created_at,note) q) AS movements,
-(SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT to_char(period,'YYYY-MM') AS month,CASE WHEN rev.effective_month>=coalesce(source.month,'1900-01-01') THEN rev.title ELSE coalesce(source.title,sc.title) END AS title FROM hisaab_kitaab.utility_schedules sc
+(SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT sc.series_id AS id, 'utility' AS kind,to_char(period,'YYYY-MM') AS month,CASE WHEN rev.effective_month>=coalesce(source.month,'1900-01-01') THEN rev.title ELSE coalesce(source.title,sc.title) END AS title FROM hisaab_kitaab.utility_schedules sc
  CROSS JOIN LATERAL generate_series(greatest(sc.start_month,l.start_month),least(coalesce(sc.end_month,$2::date),coalesce(l.end_month,$2::date),$2::date),interval '1 month') period
  LEFT JOIN LATERAL (SELECT b.title,b.recipe,b.month FROM hisaab_kitaab.shared_bills b WHERE b.org_id=sc.org_id AND b.property_id=sc.property_id AND b.series_id=sc.series_id AND b.month<=period ORDER BY (b.cancelled_reason IS NULL) DESC,b.month DESC,b.id LIMIT 1) source ON true
  LEFT JOIN LATERAL(SELECT r.template,r.title,r.effective_month FROM hisaab_kitaab.utility_revisions r WHERE r.org_id=sc.org_id AND r.series_id=sc.series_id AND r.effective_month<=period ORDER BY r.effective_month DESC LIMIT 1) rev ON true

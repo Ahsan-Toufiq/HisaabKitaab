@@ -2,7 +2,7 @@ export type Target = { unit: string; weight: number };
 export type Meter = {
   id: string;
   parent: string | null;
-  calculationOnly?: boolean;
+  sourceMonth?:string;calculationOnly?: boolean;
   split: 'equal' | 'percent';
   label: string;
   openedOn?:string;closedOn?:string;
@@ -16,6 +16,7 @@ export type Part = { label: string; amount: number } & (
 );
 export type Bill = {
   id: string;
+  provider?:string;payer?:string;payerLease?:string;filteredShare?:number|null;
   previousId?:string;occupiedOnly?:boolean;lastMonth:string|null;recurring:boolean;
   version: number;
   cancelledReason: string | null;
@@ -46,7 +47,7 @@ export type DraftTarget = { unit: string; percent: string };
 export type DraftMeter = {
   id: string;
   parent: string | null;
-  calculationOnly?: boolean;
+  sourceMonth?:string;calculationOnly?: boolean;
   label: string;
   openedOn?:string;closedOn?:string;
   opening: string;

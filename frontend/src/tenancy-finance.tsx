@@ -11,45 +11,77 @@ export function TenancyFinance({
   readOnly = false,
 }: Props & { readOnly?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<'received' | 'returned' | 'deducted' | 'increased'>();
+  const [action, setAction] = useState<
+    'received' | 'returned' | 'deducted' | 'increased' | 'waived' | 'applied'
+  >();
   const data = useResource<{
     agreed: number;
+    held: number;
+    unfunded: number;
     initial: string;
-    increases: { occurred_on: string; amount: string; note: string }[];
+    increases: { kind: string; occurred_on: string; amount: string; note: string }[];
     events: { kind: string; amount: string; occurred_on: string; note: string }[];
   }>(open ? '/leases/' + id + '/deposit' : null, token, revision);
-  const held =
-    data.data?.events.reduce((sum, e) => sum + Number(e.amount) * (e.kind === 'received' ? 1 : -1), 0) ?? 0;
+  const eventLabels: Record<string, string> = {
+    received: 'Deposit received',
+    funded: 'From bill payment',
+    increased: 'Agreed increase',
+    waived: 'Unpaid amount waived',
+    applied: 'Applied to bill',
+    returned: 'Returned to tenant',
+    deducted: 'Expense deducted',
+  };
+  const entries = data.data
+    ? [...data.data.events, ...data.data.increases].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on))
+    : [];
+  const held = data.data?.held ?? 0;
   return (
     <details className="balance-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Security deposit</summary>
       <Feedback {...data} />
       {data.data && (
         <>
-          <p>
-            Agreed · PKR {money(data.data.agreed)}　 Held · PKR {money(held)}
-          </p>
-          {data.data.increases?.map((e, i) => (
-            <div key={i} className="statement-row">
-              <span>
-                {e.occurred_on} · Agreed increase<small>{e.note}</small>
-              </span>
-              <strong>+{money(e.amount)}</strong>
-            </div>
-          ))}
-          {data.data.events.map((e, i) => (
+          <dl className="deposit-totals">
+            {[
+              ['Agreed', data.data.agreed],
+              ['Held', held],
+              ['Still to fund', data.data.unfunded],
+            ].map(([label, total]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>PKR {money(total)}</dd>
+              </div>
+            ))}
+          </dl>
+          {entries.map((entry, i) => (
             <div className="statement-row" key={i}>
               <span>
-                {e.occurred_on} · {e.kind}
-                <small>{e.note}</small>
+                {eventLabels[entry.kind] ?? entry.kind}
+                <small>
+                  <time dateTime={entry.occurred_on}>{entry.occurred_on}</time>
+                  {entry.note && ' · ' + entry.note}
+                </small>
               </span>
-              {money(e.amount)}
+              <strong>
+                {['waived', 'applied', 'returned', 'deducted'].includes(entry.kind) ? '−' : '+'}
+                {money(entry.amount)}
+              </strong>
             </div>
           ))}
           {!readOnly && (
             <div className="button-row">
               <button className="button small" onClick={() => setAction('increased')}>
                 Increase deposit
+              </button>
+              <button
+                className="button small"
+                disabled={!data.data.unfunded}
+                onClick={() => setAction('waived')}
+              >
+                Reduce unpaid deposit
+              </button>
+              <button className="button small" disabled={!held} onClick={() => setAction('applied')}>
+                Apply held deposit to bill
               </button>
               <button className="button small" disabled={!held} onClick={() => setAction('deducted')}>
                 Deduct expense
@@ -68,6 +100,8 @@ export function TenancyFinance({
         <Dialog
           title={
             {
+              waived: 'Reduce unpaid deposit',
+              applied: 'Apply held deposit to bill',
               received: 'Record deposit received',
               returned: 'Return security deposit',
               deducted: 'Deduct expense from deposit',
@@ -96,7 +130,7 @@ export function TenancyFinance({
             )}
             {action === 'increased' && (
               <p className="quiet">
-                Enter the additional amount agreed. Record money received separately when the tenant pays.
+                Enter the additional amount agreed. The increase appears on the bill for its effective month.
               </p>
             )}
             <MoneyField />
@@ -130,19 +164,44 @@ export function IdentityFiles({
   const [remove, setRemove] = useState('');
   const [error, setError] = useState('');
   const path = '/leases/' + id + (agreement ? '/agreements' : '/cnic');
-  const files = useResource<{ slot: string; media_type: string }[]>(open ? path : null, token, revision);
+  const files = useResource<
+    {
+      slot: string;
+      media_type: string;
+      uploaded_at: string | null;
+      version: string | null;
+      valid_from: string | null;
+      valid_until: string | null;
+    }[]
+  >(open ? path : null, token, revision);
   return (
     <details className="balance-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{agreement ? 'Lease agreement' : 'CNIC attachments'}</summary>
       <Feedback {...files} />
       {files.data?.map((f) => (
-        <div className="statement-row" key={f.slot}>
-          <span>{f.slot}</span>
+        <div className="statement-row" key={f.version ?? f.slot}>
+          <span>
+            <strong>
+              {f.slot} · {f.version ? 'Previous copy' : 'Current copy'}
+            </strong>
+            <small>
+              {f.uploaded_at ? new Date(f.uploaded_at).toLocaleString() : 'Upload date unavailable'}
+            </small>
+            {agreement && (f.valid_from || f.valid_until) && (
+              <small>
+                {f.valid_from ?? '—'} through {f.valid_until ?? '—'}
+              </small>
+            )}
+          </span>
           <button
             className="text-button"
             onClick={async () => {
               try {
-                const blob = await identityFile(path + '/' + f.slot, token, 'GET');
+                const blob = await identityFile(
+                  path + '/' + f.slot + (f.version ? '?version=' + f.version : ''),
+                  token,
+                  'GET',
+                );
                 if (!blob) return;
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -162,9 +221,11 @@ export function IdentityFiles({
           >
             Download
           </button>
-          <button className="text-button" onClick={() => setRemove(f.slot)}>
-            Remove
-          </button>
+          {!f.version && (
+            <button className="text-button" onClick={() => setRemove(f.slot)}>
+              Remove
+            </button>
+          )}
         </div>
       ))}
       {error && <p role="alert">{error}</p>}
@@ -180,7 +241,9 @@ export function IdentityFiles({
             submit={async (f) => {
               const file = f.get('file') as File;
               if (!file.size || file.size > 5242880) throw Error('Choose a file up to 5 MB.');
-              await identityFile(path + '/' + value(f, 'slot'), token, 'PUT', file);
+              const query = new URLSearchParams({ mode: value(f, 'mode') });
+              for (const key of ['from', 'until', 'days']) if (f.get(key)) query.set(key, value(f, key));
+              await identityFile(path + '/' + value(f, 'slot') + '?' + query, token, 'PUT', file);
               setEdit(false);
               refresh();
             }}
@@ -193,16 +256,34 @@ export function IdentityFiles({
                 </p>
               </>
             ) : (
-              <Label
-                title="Document side"
-                hint="Uploads are saved as clean document copies. Uploading to an occupied slot replaces its copy."
-              >
+              <Label title="Document side" hint="Uploads are saved as clean document copies.">
                 <select name="slot">
                   <option value="front">Front</option>
                   <option value="back">Back</option>
                   <option value="document">Complete document</option>
                 </select>
               </Label>
+            )}
+            <Label title="When a copy already exists">
+              <select name="mode">
+                <option value="update">Update · keep previous copy</option>
+                <option value="replace">Replace · permanently discard current copy</option>
+              </select>
+            </Label>
+            {agreement && (
+              <>
+                <div className="field-pair">
+                  <Label title="Valid from">
+                    <input type="date" name="from" />
+                  </Label>
+                  <Label title="Valid through">
+                    <input type="date" name="until" />
+                  </Label>
+                </div>
+                <Label title="Remind before expiry (days)">
+                  <input type="number" min="0" max="730" defaultValue="30" name="days" />
+                </Label>
+              </>
             )}
             <Label title={`PDF (up to ${agreement ? 20 : 4} pages), JPEG or PNG · 5 MB maximum`}>
               <input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required />

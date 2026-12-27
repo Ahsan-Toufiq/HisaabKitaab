@@ -58,6 +58,10 @@ export function registerLeaseRecords(router, pool, mutation) {
   mutation(router, pool, 'put', '/leases/:id/details', 'admin', leaseDetails, async (db, org, body, id) => {
     const lease = required(await db.query('SELECT unit_id,start_month::text,end_month::text,move_in::text,move_out::text FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2', [org,id]));
     const start = billingMonth(body.start);
+    if(body.depositAgreed!==undefined){
+      const current=required(await db.query('SELECT deposit_agreed FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2',[org,id]));
+      if(Number(current.deposit_agreed)!==body.depositAgreed) throw new HttpError(422,'Use Increase deposit or Reduce unpaid deposit to date this change.');
+    }
     const end = body.end ? billingMonth(body.end) : null;
     const handover=await db.query('SELECT 1 FROM hisaab_kitaab.handovers WHERE org_id=$1 AND departing_id=$2',[org,id]);
     if(handover.rowCount && (end!==lease.end_month || body.moveOut!==undefined && body.moveOut!==lease.move_out))throw new HttpError(409,'This departure already has a utility handover. Keep its recorded departure dates.');
@@ -68,6 +72,7 @@ export function registerLeaseRecords(router, pool, mutation) {
       UNION ALL SELECT 1 FROM hisaab_kitaab.supplier_payments WHERE org_id=$1 AND lease_id=$2 AND void_reason IS NULL AND paid_on<$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2 AND month<$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2 AND effective_month<>$5 AND (effective_month<=$3 OR effective_month>$4)
+      UNION ALL SELECT 1 FROM hisaab_kitaab.deposit_events WHERE org_id=$1 AND lease_id=$2 AND occurred_on<$3 AND $3<>$5
       UNION ALL SELECT 1 FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>'' AND month<$3
       UNION ALL SELECT 1 FROM hisaab_kitaab.rule_targets t JOIN hisaab_kitaab.charge_rules r ON r.id=t.rule_id AND r.org_id=t.org_id
         WHERE t.org_id=$1 AND t.lease_id=$2 AND (r.start_month<$3 OR r.start_month>$4)
@@ -77,6 +82,6 @@ export function registerLeaseRecords(router, pool, mutation) {
       WHERE org_id=$1 AND id=$2`, [org,id,body.resident,start,end,body.cnic || null,body.phone || null,body.moveIn,body.moveOut,body.depositAgreed,body.moveIn!==undefined,body.moveOut!==undefined]);
     await db.query(`UPDATE hisaab_kitaab.rent_terms SET effective_month=$3,amount=$4
       WHERE org_id=$1 AND lease_id=$2 AND effective_month=$5`, [org,id,start,body.amount,lease.start_month]);
-    return { event: 'lease.updated', details: { id, start: body.start, end: body.end, initialRent: body.amount } };
+    return { depositCheck:{lease:id},event: 'lease.updated', details: { id, start: body.start, end: body.end, initialRent: body.amount } };
   });
 }

@@ -33,7 +33,7 @@ export function MonthlyReadings({
               <div key={m.id} className="meter-block">
                 <div className="split-caption">
                   <strong>{m.label}</strong>
-                  {m.opening !== '' && <small>Previous reading · {m.opening}</small>}
+                  {m.opening !== '' && <small>Previous reading · {m.opening}{m.sourceMonth && ' · '+m.sourceMonth}{m.openedOn && ' · '+m.openedOn}</small>}
                 </div>
                 {m.opening === '' && (
                   <Label title="Opening reading for this period">

@@ -10,9 +10,22 @@ const floors = [
   'Second floor',
   'Third floor',
   'Fourth floor',
+  'Fifth floor',
+  'Sixth floor',
+  'Seventh floor',
+  'Eighth floor',
+  'Ninth floor',
+  'Tenth floor',
 ];
 export function FloorField({ initial = '' }: { initial?: string }) {
-  const numeric = /^Floor (\d+)$/.exec(initial);
+  const ordinal = /^(\d+)(?:st|nd|rd|th)(?: floor)?$/i.exec(initial);
+  if (ordinal && +ordinal[1] >= 1 && +ordinal[1] <= 10) initial = floors[3 + Number(ordinal[1])];
+  initial =
+    floors.find((f) =>
+      [f.toLowerCase(), f.toLowerCase().replace(/ floor$/, '')].includes(initial.toLowerCase()),
+    ) ?? initial;
+  const numeric = /^(?:floor )?(\d+)$/i.exec(initial);
+  const [number, setNumber] = useState(numeric?.[1] ?? '');
   const [choice, setChoice] = useState(numeric ? 'number' : initial);
   return (
     <>
@@ -31,7 +44,17 @@ export function FloorField({ initial = '' }: { initial?: string }) {
       </Label>
       {choice === 'number' && (
         <Label title="Floor number">
-          <input name="floorNumber" type="number" min={1} max={999} required defaultValue={numeric?.[1]} />
+          <input
+            name="floorNumber"
+            inputMode="numeric"
+            pattern="[1-9][0-9]{0,2}"
+            maxLength={3}
+            required
+            value={number}
+            onChange={(e) => {
+              if (/^\d{0,3}$/.test(e.target.value)) setNumber(e.target.value);
+            }}
+          />
         </Label>
       )}
     </>

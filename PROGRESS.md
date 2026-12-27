@@ -1,8 +1,22 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-API 0.5.2 live. All 18 tests passed; production PDFs verified with populated and empty identity fields and billed-only allocations.
-Posted supplier bill reading dates verified live on desktop and mobile, including carried-forward and missing dates. Next review: refresh Billing desk and reopen the posted bill.
+Walkthrough batch implemented. All 23 automated checks and the local browser walkthrough passed. Migrations 016–017 and the independent December 2026 demo cases are installed on the live database. API 0.6.0 release in progress.
+
+## December walkthrough batch
+- [x] Optional default payer on utility rule; preview managed amount and allow unpaid, changed or split payer before posting; prevent duplicate credits.
+- [x] Place Add one-time bill next to New charge rule; optional provider name on schedule, monthly bill details and PDF.
+- [x] Billing desk property/unit/tenant filters apply across entries, rules and posted bills; distinguish whole bill and filtered share.
+- [x] Custom percentages: numeric-only entry including decimals/paste, inline validation, verify exact 100% on submission. Existing API already enforces exact total.
+- [x] Initial/agreed deposit increase billed once in its effective month. Single tenant payment clears other charges first and then builds held (including partial/later payments); carry only aggregate arrears. Later ordinary dues never consume held.
+- [x] Distinguish waived unpaid deposit, cash/bank return and applying held to bill as credit; dated ledger entries and no duplicate receipt/credit.
+- [x] Expand current/former occupancy to tenant details, dated deposit transactions, CNIC and lease documents. Update retains dated previous copies; Replace discards the mistaken copy. Private downloads.
+- [x] Agreement validity start/end; configurable advance renewal reminder and expired indication for current tenants in Properties.
+- [x] Combinable Activity log filters (tenant, action, month, year, documents); combine property/unit/name when picking a resident lease in Invite user.
+- [x] PDF seals: green Paid with settlement date; yellow Partially paid with last payment date; red Closed without pay only after due date with no payment; amount due before then.
+- [x] Remove oldest-payment explanation from opening balance; preserve amounts and month links.
+- [x] Pending ledger entries as individual links opening correct monthly form, rule and property; prefill known prior meter readings and show source month for gaps. Seed labelled single- and multiple-pending demo cases and supply tenant names/months.
+- [x] Floor picker: First through Tenth, numeric-only alternate including 1–10 displays bare number; reconcile duplicate legacy spellings.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only

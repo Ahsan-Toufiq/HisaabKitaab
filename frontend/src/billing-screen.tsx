@@ -1,26 +1,34 @@
+import {LedgerFilters,emptyFilters} from './ledger-filters';
+import { percentageInput, PercentageTotal } from './percentages';
 import { UtilityTemplateForm } from './utility-template-form';
 import {UtilityRules} from './utility-rules';
-import { SharedExpenses } from './shared-expenses';
+import { BillEditor, SharedExpenses } from './shared-expenses';
 import { useState } from 'react';
 import { CalendarDays, Plus, ReceiptText } from 'lucide-react';
-import { can, money, monthLabel, save, useResource, type Charge, type Lease, type Page, type Unit } from './api';
+import { can, money, monthLabel, save, useResource, type BillingTarget,type Charge, type Lease, type Page, type Unit } from './api';
 import { PropertyPicker, type ScreenProps } from './properties';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, PageNav, SearchField, useList, value } from './ui';
 
-export function Billing({ session, month, revision, refresh, notify }: ScreenProps) {
+export function Billing({ returnToLedger,initial,session, month, revision, refresh, notify }: ScreenProps & {initial?:BillingTarget;returnToLedger:()=>void}) {
   const [mode, setMode] = useState<'variable' | 'rules'>('variable');
   const [page, setPage] = useState(1);
-  const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge }>();
+  const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge } | {kind:'pending';charge:Pick<Charge,'id'|'title'|'property'|'entered'|'reading'>} | undefined>(initial?.kind==='variable'?{kind:'pending',charge:{...initial,entered:null,reading:null}}:undefined);
+  const [oneTime,setOneTime]=useState(false);
   const [ruleType, setRuleType] = useState('amount');
   const token = session.token;
+  const [filters,setFilters]=useState({...emptyFilters,property:initial?.propertyId??''});
+  const [jump,setJump]=useState(initial);
+  const qs=new URLSearchParams();for(const k of ['property','unit','tenant'] as const)if(filters[k])qs.set(k,filters[k]);
+  const scope='&'+qs;
   const admin = session.user.role === 'admin';
-  const result = useResource<Page<Charge>>('/charges?' + new URLSearchParams({ month, mode, page: String(page) }), token, revision);
-  const done = (message: string) => { open(undefined); refresh(); notify(message); };
+  const result = useResource<Page<Charge>>('/charges?' + new URLSearchParams({ month, mode, page: String(page) })+scope, token, revision);
+  const done = (message: string) => { open(undefined); refresh(); notify(message);if(initial && edit?.kind==='pending')returnToLedger(); };
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">{monthLabel(month)}</p><h2>Billing desk</h2>
       <p>Enter utility amounts and manage scheduled charges.</p></div>
-      {admin && <button className="button primary" onClick={() => { setRuleType('amount'); open({ kind: 'new' }); }}><Plus size={16}/> New charge rule</button>}
+      <div className="button-row">{can(session.user,'billing') && <button className="button" onClick={()=>setOneTime(true)}>Add one-time bill</button>}{admin && <button className="button primary" onClick={() => { setRuleType('amount'); open({ kind: 'new' }); }}><Plus size={16}/> New charge rule</button>}</div>
     </div>
+    <LedgerFilters scopeOnly filters={filters} change={f=>{setFilters(f);setPage(1)}} token={token} revision={revision}/>
     <div className="segmented" aria-label="Billing views">
       <button aria-pressed={mode === 'variable'} onClick={() => { setMode('variable'); setPage(1); }}><ReceiptText size={16}/> Monthly entries</button>
       <button aria-pressed={mode === 'rules'} onClick={() => { setMode('rules'); setPage(1); }}><CalendarDays size={16}/> Charge rules</button>
@@ -43,8 +51,9 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
       </div>)}
     </div>
     <PageNav page={page} more={Boolean(result.data?.more)} change={setPage}/>
-    <UtilityRules key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
-    {mode==='variable' && <SharedExpenses key={month} {...{session,month,revision,refresh,notify}}/>}
+    <UtilityRules afterPost={initial && jump?returnToLedger:undefined} clearJump={()=>setJump(undefined)} scope={scope} initialSeries={jump?.kind==='utility' && jump.month===month?jump.id:undefined} key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
+    {mode==='variable' && <SharedExpenses scope={scope} key={month} {...{session,month,revision,refresh,notify}}/>}
+    {oneTime && <Dialog title="Add one-time bill" close={()=>setOneTime(false)}><BillEditor mayPay={can(session.user,'payments')} editor={{kind:'new'}} month={month} token={token} done={()=>{setOneTime(false);done('Supplier bill posted.')}}/></Dialog>}
     {edit?.kind === 'new' && <Dialog title="New charge rule" close={() => open(undefined)}>
       <Label title="Rule type"><select value={ruleType} onChange={e=>setRuleType(e.target.value)}>
         <option value="amount">Fixed or variable amount</option><option value="utility">Shared utility or metered bill</option>
@@ -52,7 +61,7 @@ export function Billing({ session, month, revision, refresh, notify }: ScreenPro
       {ruleType === 'utility' ? <UtilityTemplateForm token={token} month={month} done={()=>done('Monthly utility rule added.')}/> :
         <RuleForm token={token} month={month} done={() => done('Charge rule added.')}/>}
     </Dialog>}
-    {edit?.kind === 'entry' && <Dialog title={edit.charge.title} close={() => open(undefined)}>
+    {(edit?.kind === 'entry' || edit?.kind === 'pending') && <Dialog title={edit.charge.title} close={() => open(undefined)}>
       <EditForm submit={async form => {
         await save('/charges/' + edit.charge.id + '/entry', token, 'PUT', { month, amount: amount(form), reading: value(form, 'reading') });
         done('Monthly expense saved.');
@@ -94,7 +103,7 @@ function RuleForm({ token, month, done }: { token: string; month: string; done: 
       return next;
     });
   }
-  return <EditForm unavailable={!selected.length} submit={async form => {
+  return <EditForm unavailable={!selected.length || (split === 'percentage' && (selected.some(t=>!(Number(t.weight)>0)) || selected.reduce((s,t)=>s + Math.round(Number(t.weight)*100),0) !== 10000))} submit={async form => {
     const targets = selected.map(({ unit, leaseId, weight }) => {
       if (split === 'percentage' && !/^\d{1,3}(\.\d{1,2})?$/.test(weight)) throw new Error('Enter a percentage for every selected unit.');
       return { unitId: unit.id, leaseId, weight: split === 'equal' ? 1 : Math.round(Number(weight) * 100) };
@@ -153,6 +162,7 @@ function RuleForm({ token, month, done }: { token: string; month: string; done: 
     </div>}
     {split === 'percentage' && selected.map(({ unit, weight }) =>
       <Label key={unit.id} title={'Unit ' + unit.label + ' (%)'}><input inputMode="decimal" value={weight} required
-        onChange={event => setSelection(previous => ({ ...previous, [unit.id]: { unit, weight: event.target.value } }))}/></Label>)}
+        onChange={event => percentageInput(event.target.value) && setSelection(previous => ({ ...previous, [unit.id]: { ...previous[unit.id], weight: event.target.value } }))}/></Label>)}
+    {split === 'percentage' && <PercentageTotal values={selected.map(t=>t.weight)}/>}
   </EditForm>;
 }

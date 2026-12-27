@@ -4,7 +4,7 @@ import { BookOpen, Building2, CalendarDays, Check, ClipboardList, LogOut, Receip
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/newsreader';
 import './style.css';
-import { api, initials, monthLabel, monthNow, type Session } from './api';
+import { api, initials, monthLabel, monthNow, type Session,type BillingTarget } from './api';
 import { AuthScreen } from './auth-screen';
 import { Accounts, AuditLog } from './administration';
 import { Billing } from './billing-screen';
@@ -26,6 +26,8 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
   const [revision, setRevision] = useState(0);
+  const [ledgerLease,setLedgerLease]=useState<string>();
+  const [target,setTarget]=useState<BillingTarget>();
   const [toast, notify] = useState('');
   const platform = user.role === 'platform';
   const resident = user.role === 'resident';
@@ -65,7 +67,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => {
             if (item.id === tab) return;
             setDirection(tabs.indexOf(item) > tabs.findIndex(section => section.id === tab) ? 'forward' : 'back');
-            changeTab(item.id);
+            setTarget(undefined);setLedgerLease(undefined);changeTab(item.id);
           }}>
             <item.icon size={17} aria-hidden/>{item.label}
           </button>)}
@@ -73,8 +75,8 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
       <div className={'book-shell' + ((resident || platform) ? ' plain' : '')}>
         <div className={'page-turn ' + direction} key={tab}>
           <div className="turning-leaf" aria-hidden="true"><i/><b/></div>
-          {tab === 'ledger' && <Ledgers {...props} setMonth={setPeriod}/>}
-          {tab === 'billing' && <Billing {...props}/>}
+          {tab === 'ledger' && <Ledgers initialLease={ledgerLease} openEntry={e=>{setLedgerLease(e.leaseId);setTarget(e);setPeriod(e.month);changeTab('billing')}} {...props} setMonth={setPeriod}/>}
+          {tab === 'billing' && <Billing returnToLedger={()=>{setTarget(undefined);changeTab('ledger')}} initial={target} {...props}/>}
           {tab === 'properties' && <Properties {...props}/>}
           {tab === 'accounts' && <Accounts {...props}/>}
           {tab === 'audit' && <AuditLog {...props}/>}

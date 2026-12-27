@@ -1,3 +1,4 @@
+import type {BillingTarget} from './api';
 import {openingBalanceSources} from './balance-trace';
 import {DepartureFields} from './lease-fields';
 import { TenancyFinance } from './tenancy-finance';
@@ -18,8 +19,8 @@ const actionTitle: Record<Action, string> = {
   note: 'Statement note', payment: 'Record payment', expenses: 'Additional charges and refunds', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Move tenant out',
 };
 
-export function Ledgers({ session, month, setMonth, revision, refresh, notify }: {
-  session: Session; month: string; setMonth: (period: string) => void; revision: number;
+export function Ledgers({ initialLease,openEntry,session, month, setMonth, revision, refresh, notify }: {
+  initialLease?:string;openEntry:(target:BillingTarget)=>void;session: Session; month: string; setMonth: (period: string) => void; revision: number;
   refresh: () => void; notify: (message: string) => void;
 }) {
   const resident = session.user.role === 'resident';
@@ -32,9 +33,9 @@ export function Ledgers({ session, month, setMonth, revision, refresh, notify }:
   if(property)query.set('property',property);if(unit)query.set('unit',unit);
   const leases=useResource<Page<Lease>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
   function resetPage(){list.change(1);choose(undefined);}
-  const [chosen, choose] = useState<string>();
+  const [chosen, choose] = useState<string|undefined>(initialLease);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const active = resident ? session.user.lease_id : leases.data?.rows.find(l=>l.id===chosen)?.id ?? leases.data?.rows[0]?.id;
+  const active = resident ? session.user.lease_id : chosen ?? leases.data?.rows[0]?.id;
   return <div className={'ledger-layout' + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
     {!resident && <aside className="ledger-index">
       <div className="index-title"><p className="eyebrow">Tenant index</p><h2>Ledgers</h2></div>
@@ -59,15 +60,15 @@ export function Ledgers({ session, month, setMonth, revision, refresh, notify }:
     </aside>}
     <section className="statement-page" aria-label="Tenant statement">
       {!resident && <div className="mobile-back"><BackButton click={() => setMobileOpen(false)} label="Tenant index"/></div>}
-      {active ? <StatementPage key={active} session={session} id={active} month={month} setMonth={setMonth}
+      {active ? <StatementPage openEntry={openEntry} key={active} session={session} id={active} month={month} setMonth={setMonth}
         revision={revision} refresh={refresh} notify={notify}/>
         : !leases.loading && <Empty title="Select a tenant ledger">Statements and payment activity appear here.</Empty>}
     </section>
   </div>;
 }
 
-function StatementPage({ session, id, month, setMonth, revision, refresh, notify }: {
-  session: Session; id: string; month: string; setMonth: (value: string) => void;
+function StatementPage({ openEntry,session, id, month, setMonth, revision, refresh, notify }: {
+  openEntry:(target:BillingTarget)=>void;session: Session; id: string; month: string; setMonth: (value: string) => void;
   revision: number; refresh: () => void; notify: (message: string) => void;
 }) {
   const result = useResource<Ledger>('/leases/' + id + '/ledger?month=' + encodeURIComponent(month), session.token, revision);
@@ -102,7 +103,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
       {trace.length ? <>
-        <p>{current.opening<0?'Outstanding from':'Credit from'} {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}. This breakdown matches payments to the oldest charges first.</p>
+        <p>{current.opening<0?'Outstanding from':'Credit from'} {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}.</p>
         {trace.map(row=><button key={row.month} className="statement-row trace-month" onClick={()=>setMonth(row.month)}>
           <span>{monthLabel(row.month)}</span><strong>PKR {money(Math.abs(row.amount))} ↗</strong></button>)}
       </> : <p>The previous month closed with a zero balance.</p>}
@@ -116,9 +117,9 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </div>
     {pending && <div className="notice">
       <div>The PDF shows recorded entries and marks these totals as provisional.</div>
-      {current.missing.length > 0 && <div>Awaiting {current.missing.join(', ')}.</div>}
+      {current.missing.length>0 && <ul>{current.awaiting?.length?current.awaiting.map(e=><li key={e.kind+e.id}>{can(user,'billing') && user.role!=='resident'?<button className="text-button" onClick={()=>openEntry({...e,property:lease.property,propertyId:lease.property_id,leaseId:id})}>Awaiting {e.title} ↗</button>:'Awaiting '+e.title}</li>):current.missing.map((t,i)=><li key={i}>Awaiting {t}</li>)}</ul>}
       {current.earlierMissing > 0 && <div>{current.earlierMissing} outstanding {current.earlierMissing === 1 ? 'entry affects' : 'entries affect'} the opening balance.</div>}
-      {Boolean(current.earlierMissing) && <details><summary>Months with missing entries</summary>{result.data.pendingMonths?.filter(p=>p.month<month).map(p=><button key={p.month} className="statement-row trace-month" onClick={()=>setMonth(p.month)}>{monthLabel(p.month)}<span>{p.entries.join(', ')}</span></button>)}</details>}
+      {Boolean(current.earlierMissing) && <details><summary>Months with missing entries</summary>{result.data.pendingMonths?.filter(p=>p.month<month).map(p=><div key={p.month}><button className="text-button" onClick={()=>setMonth(p.month)}>{monthLabel(p.month)}</button><ul>{p.awaiting?.map(e=><li key={e.kind+e.id}>{can(user,'billing') && user.role!=='resident'?<button className="text-button" onClick={()=>openEntry({...e,property:lease.property,propertyId:lease.property_id,leaseId:id})}>{e.title} ↗</button>:e.title}</li>)}</ul></div>)}</details>}
     </div>}
     <div className="line-section">
       <h3><ReceiptText size={17}/> Itemized charges <span>PKR</span></h3>
@@ -129,7 +130,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     <div className="line-section">
       <h3>Payments and adjustments <span>PKR</span></h3>
       {current.activity.length > 0 ? current.activity.map((row, index) => <div className="statement-row" key={index}>
-        <span>{row.kind === 'payment' ? 'Payment received' : row.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment'}
+        <span>{row.kind==='deposit_credit'?'Held deposit applied':row.kind==='deposit_payment'?'Deposit received':row.kind === 'payment' ? 'Payment received' : row.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment'}
           <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
     </div>

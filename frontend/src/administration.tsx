@@ -100,9 +100,10 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
 
 function LeasePicker({ token }: { token: string }) {
   const list = useList();
-  const result = useResource<Page<Lease>>('/leases?' + list.params, token);
+  const [fields,setFields]=useState({place:'',flat:'',tenant:''});
+  const result = useResource<Page<Lease>>('/leases?' + list.params+'&'+new URLSearchParams(fields), token);
   return <div className="picker">
-    <SearchField value={list.search} change={list.setSearch} placeholder="Search tenant leases"/>
+    <div className="filter-fields">{([["place","Property"],["flat","Flat or unit"],["tenant","Tenant name"]] as const).map(([k,title])=><Label key={k} title={title}><input maxLength={120} value={fields[k]} onChange={e=>{setFields({...fields,[k]:e.target.value});list.change(1)}}/></Label>)}</div>
     <Label title="Tenant lease"><select name="lease" required><option value="">Select a lease</option>
       {result.data?.rows.map(row => <option key={row.id} value={row.id}>{row.resident} · {row.property} · {row.label}</option>)}
     </select></Label><Feedback {...result}/><PagedFooter data={result.data} list={list}/>
@@ -136,12 +137,15 @@ function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
 
 export function AuditLog({ session, revision, refresh }: ScreenProps) {
   const list = useList();
+  const [fields,setFields]=useState({tenant:'',action:'',month:'',year:''});
+  const query=new URLSearchParams(Object.entries(fields).filter(([k,v])=>v && (k!=='year'||/^20\d\d$/.test(v))));
   const [documents,setDocuments]=useState(false);
-  const result = useResource<Page<Audit>>('/audit?' + list.params + '&show='+(documents?'documents':'all'), session.token, revision);
+  const result = useResource<Page<Audit>>('/audit?' + list.params + '&show='+(documents?'documents':'all')+'&'+query, session.token, revision);
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">Workspace administration</p><h2>Activity log</h2>
       <p>Review who changed the ledger and when.</p></div></div>
     <div className="button-row"><SearchField value={list.search} change={list.setSearch} placeholder="Find an action, tenant, unit or month"/><label className="check"><input type="checkbox" checked={documents} onChange={e=>{setDocuments(e.target.checked);list.change(1);}}/> Issued documents only</label></div>
+    <details className="ledger-filters"><summary>Filter activity</summary><div className="filter-fields">{(['tenant','action','month','year'] as const).map(k=><Label key={k} title={{tenant:'Tenant name',action:'Action',month:'Calendar month',year:'Calendar year'}[k]}>{k==='month'?<select value={fields.month} onChange={e=>{setFields({...fields,month:e.target.value});list.change(1)}}><option value="">All months</option>{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Date(2020,i,1).toLocaleString('en',{month:'long'})}</option>)}</select>:<input maxLength={k==='year'?4:120} placeholder={k==='action'?'e.g. deposit':undefined} value={fields[k]} onChange={e=>{setFields({...fields,[k]:e.target.value});list.change(1)}}/>}</Label>)}</div></details>
     <Feedback {...result} retry={refresh}/>
     {result.data?.rows.length === 0 && <Empty title="No matching activity"/>}
     <div className="data-list">

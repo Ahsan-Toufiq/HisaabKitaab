@@ -1,3 +1,4 @@
+import { percentageInput, PercentageTotal } from './percentages';
 import { useState } from 'react';
 import { GitBranch, Plus, X } from 'lucide-react';
 import { useResource, type Page, type Unit } from './api';
@@ -76,7 +77,7 @@ function Recipients({
                     required
                     value={selected.percent}
                     onChange={(e) =>
-                      change(rows.map((t) => (t.unit === unit.id ? { ...t, percent: e.target.value } : t)))
+                      percentageInput(e.target.value) && change(rows.map((t) => (t.unit === unit.id ? { ...t, percent: e.target.value } : t)))
                     }
                   />
                   %
@@ -86,6 +87,7 @@ function Recipients({
           );
         })}
       </div>
+      {weighted && <PercentageTotal values={rows.map(t => t.percent)} />}
       <Feedback {...units} />
       <PagedFooter list={list} data={units.data} />
     </div>

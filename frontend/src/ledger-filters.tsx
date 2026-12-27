@@ -10,8 +10,8 @@ const statuses = {
   paid: 'Paid in full', credit: 'In credit', draft: 'Pending entries',
 };
 
-export function LedgerFilters({ filters, change, token, revision }: {
-  filters: CollectionFilters;
+export function LedgerFilters({ filters, change, token, revision,scopeOnly=false }: {
+  scopeOnly?:boolean;filters: CollectionFilters;
   change: (filters: CollectionFilters) => void;
   token: string;
   revision: number;
@@ -26,7 +26,7 @@ export function LedgerFilters({ filters, change, token, revision }: {
   const selected = Object.entries(filters).filter(([key, value]) => value !== emptyFilters[key as keyof CollectionFilters]).length;
   function update(patch: Partial<CollectionFilters>) { change({ ...filters, ...patch }); }
   return <details className="ledger-filters">
-    <summary><ListFilter size={16} aria-hidden/><span>Filter ledgers</span>{selected > 0 && <b>{selected}</b>}</summary>
+    <summary><ListFilter size={16} aria-hidden/><span>{scopeOnly?'Filter billing desk':'Filter ledgers'}</span>{selected > 0 && <b>{selected}</b>}</summary>
     <div className="filter-fields">
       <Label title="Property"><select value={filters.property} onChange={e => {
         unitsPage.change(1); update({property: e.target.value, unit: ''});
@@ -45,11 +45,11 @@ export function LedgerFilters({ filters, change, token, revision }: {
         <Feedback error={units.error}/><PagedFooter list={unitsPage} data={units.data}/>
       </>}
       <Label title="Tenant name"><input value={filters.tenant} maxLength={120} onChange={e => update({tenant: e.target.value})}/></Label>
-      <Label title="Payment status"><select value={filters.status} onChange={e => update({status: e.target.value})}>
+      {!scopeOnly && <Label title="Payment status"><select value={filters.status} onChange={e => update({status: e.target.value})}>
         {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></Label>
+      </select></Label>}
       <div className="filter-actions">
-        <label><input type="checkbox" checked={filters.overdue} onChange={e => update({overdue: e.target.checked})}/> Overdue only</label>
+        {!scopeOnly && <label><input type="checkbox" checked={filters.overdue} onChange={e => update({overdue: e.target.checked})}/> Overdue only</label>}
         {selected > 0 && <button className="text-button" onClick={() => change(emptyFilters)}>Clear filters</button>}
       </div>
     </div>

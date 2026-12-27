@@ -186,3 +186,13 @@
 .posted-meter dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .65rem; margin: .65rem 0 0; }
 .posted-meter dt { font-size: .78rem; color: var(--muted); }
 .posted-meter dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.edit-form fieldset.supplier-settlements {
+  padding: 1rem;
+  border: 1px solid var(--line, #c9c6b6);
+  border-radius: .6rem;
+}
+.supplier-settlements legend { padding: 0 .4rem; font-weight: 650; }
+.supplier-settlements > div + div { border-top: 1px solid #ccc8b9; padding-top: .8rem; }
+.notice ul { padding-inline-start: 1.2rem; margin-block: .45rem 0; }
+.notice li + li { margin-top: .35rem; }

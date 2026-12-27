@@ -83,7 +83,7 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
       {property.dueDay && <p>Monthly due day: {property.dueDay}</p>}
       {property.paymentInstructions && <p className="bill-note">{property.paymentInstructions}</p>}
     </section>}
-    <PropertyHistory id={property.id} token={token} revision={revision}/>
+    <PropertyHistory admin={admin} refresh={refresh} id={property.id} token={token} revision={revision}/>
     <div className="line-section"><h3>Units</h3>
       <SearchField value={list.search} change={list.setSearch} placeholder="Find a unit"/>
       <Feedback {...units} retry={refresh}/>
@@ -95,7 +95,7 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
     {selected && <UnitDetails key={selected.id} {...props} unit={selected} property={property} editUnit={() => setEdit(selected)}/>}
     {edit && <Dialog title={edit === 'new' ? 'Add unit' : 'Edit unit'} close={() => setEdit(undefined)}>
       <EditForm submit={async form => {
-        const body = { label: value(form, 'label'),floor:form.get('floorNumber') ? 'Floor '+value(form,'floorNumber') : value(form,'floor') };
+        const body = { label: value(form, 'label'),floor:form.get('floorNumber') ? value(form,'floorNumber') : value(form,'floor') };
         if (edit === 'new') {
           const unit = await save<Unit>('/properties/' + property.id + '/units', token, 'POST', body);
           choose(unit.id); list.setSearch(''); list.change(1);
@@ -170,7 +170,7 @@ function UnitDetails({ unit, property, editUnit, month, session, revision, refre
         </div>
         <div className="field-pair"><Label title="Move-in date"><input type="date" name="moveIn" defaultValue={existing?.move_in??''}/></Label>
           <Label title="Move-out date (optional)"><input type="date" name="moveOut" defaultValue={existing?.move_out??''}/></Label></div>
-        <MoneyField field="deposit" title="Initial agreed deposit (PKR)" initial={String(Number(existing?.deposit_agreed??0)/100)}/>
+        {existing ? <input type="hidden" name="deposit" value={Number(existing.deposit_agreed)/100}/> : <MoneyField field="deposit" title="Initial agreed deposit (PKR)" initial="0"/>}
         <MoneyField title="Initial monthly rent (PKR)" initial={existing ? (existing.terms[0].amount / 100).toFixed(2) : undefined}/>
         {existing && <p className="quiet">Changing the initial rent recalculates bills from the first month. For a later increase, use Schedule rent in the tenant ledger.</p>}
       </EditForm>

@@ -18,3 +18,6 @@ GRANT UPDATE(incoming_id) ON hisaab_kitaab.handovers TO hk_runtime;
 GRANT UPDATE(occupied_only,applied_recipe,service_start) ON hisaab_kitaab.shared_bills TO hk_runtime;
 GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_schedules TO hk_runtime;
 GRANT UPDATE(title,template,occupied_only) ON hisaab_kitaab.utility_revisions TO hk_runtime;
+GRANT UPDATE(provider) ON hisaab_kitaab.shared_bills TO hk_runtime;
+GRANT UPDATE(provider,payer,payer_lease) ON hisaab_kitaab.utility_schedules,hisaab_kitaab.utility_revisions TO hk_runtime;
+GRANT UPDATE(uploaded_at,valid_from,valid_until,remind_days) ON hisaab_kitaab.identity_files TO hk_runtime;

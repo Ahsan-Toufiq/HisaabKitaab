@@ -2,20 +2,30 @@ import { meterBuckets } from './shared-allocation.js';
 import { allocate } from './billing.js';
 import { required } from './errors.js';
 
-export function settlement(statement, today) {
+export function settlement(statement, today, dueDate = null) {
   const { balance, paid, supplierCredits, month } = statement;
   if (statement.status === 'draft' && balance >= 0) return { label: 'Pending entries', date: null };
   const paidAny = paid + supplierCredits > 0;
   if (balance < 0)
     return {
-      label: paidAny ? 'Partially paid' : month < today.slice(0, 7) ? 'Closed without payment' : 'Unpaid',
-      date: null,
+      label: paidAny
+        ? 'Partially paid'
+        : (dueDate ? dueDate < today : month < today.slice(0, 7))
+          ? 'Closed without payment'
+          : 'Amount due',
+      date: paidAny
+        ? statement.activity
+            .filter((x) => ['payment', 'deposit_payment', 'supplier_credit'].includes(x.kind))
+            .map((x) => x.received_on)
+            .sort()
+            .at(-1)
+        : null,
     };
   const needed = paid + supplierCredits - balance;
   if (!paidAny || needed <= 0) return { label: balance > 0 ? 'Credit balance' : 'Settled', date: null };
   let received = 0;
   for (const p of statement.activity
-    .filter((x) => x.kind === 'payment' || x.kind === 'supplier_credit')
+    .filter((x) => ['payment', 'deposit_payment', 'supplier_credit'].includes(x.kind))
     .sort((a, b) => a.received_on.localeCompare(b.received_on))) {
     received += p.amount;
     if (received >= needed) return { label: 'Paid', date: p.received_on };
@@ -47,7 +57,7 @@ export async function statementDetails(db, org, lease, period) {
     [org, lease.id, period],
   );
   const bills = await db.query(
-    `SELECT b.title,b.month::text,b.service_start::text,b.total,coalesce(b.applied_recipe,b.recipe) AS parts,sum(s.amount) AS share
+    `SELECT b.title,b.provider,b.month::text,b.service_start::text,b.total,coalesce(b.applied_recipe,b.recipe) AS parts,sum(s.amount) AS share
     FROM hisaab_kitaab.allocated_shares s JOIN hisaab_kitaab.shared_bills b ON b.org_id=s.org_id AND b.id=s.bill_id
     WHERE s.org_id=$1 AND s.lease_id=$2 AND s.month=$3 GROUP BY b.id ORDER BY b.title,b.id`,
     [org, lease.id, period],

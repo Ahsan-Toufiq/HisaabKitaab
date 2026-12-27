@@ -30,6 +30,7 @@ const component = z.discriminatedUnion('method', [
   base.extend({ method: z.literal('meter'), meters: z.array(meter).min(1).max(80) }),
 ]);
 export const billInput = z.object({
+  provider:z.string().trim().max(120).default(''),
   title: name,
   propertyId: uuid,
   month,

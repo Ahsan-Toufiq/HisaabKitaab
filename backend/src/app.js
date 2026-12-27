@@ -70,7 +70,8 @@ export function createHkApi({
           { filename,documentId: issued.id, lease: id, month: period, resident: result.lease.resident, unit: result.lease.label, provisional: result.current.status === 'draft' }]);
         return { filename,pdf: bytes, month: period };
       }
-      return { ...result, pendingMonths:result.history.filter(row=>row.missing.length).map(row=>({month:row.month,entries:row.missing})), history: result.history.map(({ items, activity, missing, ...row }) => row) };
+      const {deposit, ...current}=result.current;
+      return { ...result,current, pendingMonths:result.history.filter(row=>row.missing.length).map(row=>({month:row.month,entries:row.missing,awaiting:row.awaiting})), history: result.history.map(({ items, activity, missing, deposit,awaiting, ...row }) => row) };
     }, pdf ? 'snapshot' : 'read');
   }
 

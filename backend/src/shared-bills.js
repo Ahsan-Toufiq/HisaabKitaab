@@ -7,16 +7,30 @@ import { HttpError, required } from './errors.js';
 import { billInput, splitBill } from './shared-allocation.js';
 import { billingMonth, cents, date, month, note, paging, uuid } from './validation.js';
 
-const billSelect = `SELECT b.id,b.title,b.occupied_only AS "occupiedOnly",b.property_id AS "propertyId",p.name AS property,(SELECT to_char(s.end_month,'YYYY-MM') FROM hisaab_kitaab.utility_schedules s WHERE s.org_id=b.org_id AND s.property_id=b.property_id AND s.series_id=b.series_id) AS "lastMonth", EXISTS(SELECT 1 FROM hisaab_kitaab.utility_schedules s WHERE s.org_id=b.org_id AND s.property_id=b.property_id AND s.series_id=b.series_id) AS recurring,b.cancelled_reason AS "cancelledReason",
+// Keep participant matching ahead of pagination, including historical leases on posted bills.
+const scopeValues = (query) => [
+  uuid.optional().parse(query.property),
+  uuid.optional().parse(query.unit),
+  paging.shape.q.parse(query.tenant),
+];
+const participantShare = `LEFT JOIN LATERAL (
+  SELECT sum(s.amount)::float8 AS amount FROM hisaab_kitaab.allocated_shares s
+  LEFT JOIN hisaab_kitaab.leases l ON l.org_id=s.org_id AND l.id=s.lease_id
+  WHERE s.org_id=b.org_id AND s.bill_id=b.id AND ($6::uuid IS NOT NULL OR $7<>'')
+    AND ($6 IS NULL OR s.unit_id=$6) AND ($7='' OR strpos(lower(l.resident),lower($7))>0)
+) scoped ON true`;
+const billSelect = (
+  filtered = false,
+) => `SELECT b.id,b.title,b.provider,b.occupied_only AS "occupiedOnly",b.property_id AS "propertyId",p.name AS property,(SELECT to_char(s.end_month,'YYYY-MM') FROM hisaab_kitaab.utility_schedules s WHERE s.org_id=b.org_id AND s.property_id=b.property_id AND s.series_id=b.series_id) AS "lastMonth", EXISTS(SELECT 1 FROM hisaab_kitaab.utility_schedules s WHERE s.org_id=b.org_id AND s.property_id=b.property_id AND s.series_id=b.series_id) AS recurring,b.cancelled_reason AS "cancelledReason",
   to_char(b.month,'YYYY-MM') AS month,to_char(b.service_start,'YYYY-MM') AS "serviceStart",b.total::float8 AS total,b.version,
   (SELECT coalesce(sum(bs.amount),0)::float8 FROM hisaab_kitaab.bill_shares bs
     WHERE bs.org_id=b.org_id AND bs.bill_id=b.id AND bs.version=b.version) AS "managedTotal",
   (SELECT coalesce(sum(s.amount),0)::float8 FROM hisaab_kitaab.supplier_payments s
-    WHERE s.org_id=b.org_id AND s.bill_id=b.id AND s.void_reason IS NULL) AS paid
-  FROM hisaab_kitaab.shared_bills b JOIN hisaab_kitaab.properties p ON p.org_id=b.org_id AND p.id=b.property_id`;
+    WHERE s.org_id=b.org_id AND s.bill_id=b.id AND s.void_reason IS NULL) AS paid ${filtered ? ', scoped.amount AS "filteredShare"' : ''}
+  FROM hisaab_kitaab.shared_bills b ${filtered ? participantShare : ''} JOIN hisaab_kitaab.properties p ON p.org_id=b.org_id AND p.id=b.property_id`;
 
 async function billRow(db, org, id) {
-  return required(await db.query(billSelect + ' WHERE b.org_id=$1 AND b.id=$2', [org, id]));
+  return required(await db.query(billSelect() + ' WHERE b.org_id=$1 AND b.id=$2', [org, id]));
 }
 
 async function preview(db, org, body, editingId = null) {
@@ -88,6 +102,57 @@ async function preview(db, org, body, editingId = null) {
   return { applied, shares, confirmation: digest(JSON.stringify([body, shares])) };
 }
 
+const paymentFields = z.object({
+  payer: z.enum(['landlord', 'manager', 'tenant']),
+  leaseId: uuid.optional(),
+  amount: cents.min(1),
+  paidOn: date,
+  note: note.default(''),
+});
+async function recordPayment(db, org, body, id, actor, posting = false) {
+  const bill = await billRow(db, org, id);
+  if (bill.cancelledReason) throw new HttpError(409, 'This expense was cancelled.');
+  if (body.paidOn > billingToday()) throw new HttpError(422, 'Enter a payment date on or before today.');
+  if (body.amount > bill.managedTotal - bill.paid)
+    throw new HttpError(422, 'Payment exceeds the amount still owed to the supplier.');
+  let unit = null;
+  if (body.payer === 'tenant') {
+    if (!body.leaseId) throw new HttpError(422, 'Select the tenant who paid.');
+    const lease = required(
+      await db.query(
+        `SELECT unit_id,start_month::text,end_month::text FROM hisaab_kitaab.leases
+        WHERE org_id=$1 AND property_id=$2 AND id=$3`,
+        [org, bill.propertyId, body.leaseId],
+      ),
+    );
+    if (
+      posting &&
+      (bill.month < lease.start_month.slice(0, 7) ||
+        (lease.end_month && bill.month > lease.end_month.slice(0, 7)))
+    )
+      throw new HttpError(
+        422,
+        'The default payer is no longer on this lease. Choose the payer for this bill.',
+      );
+    if (body.paidOn < lease.start_month)
+      throw new HttpError(422, 'Payment precedes the start of this lease.');
+    unit = lease.unit_id;
+  } else if (body.leaseId) throw new HttpError(422, 'Only a tenant payment can credit a lease.');
+  const row = required(
+    await db.query(
+      `INSERT INTO hisaab_kitaab.supplier_payments(org_id,property_id,bill_id,payer,unit_id,lease_id,amount,paid_on,note)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [org, bill.propertyId, id, body.payer, unit, body.leaseId ?? null, body.amount, body.paidOn, body.note],
+    ),
+  );
+  return {
+    depositCheck: { lease: body.leaseId, from: body.paidOn },
+    event: 'supplier.payment_recorded',
+    details: { billId: id, ...row, ...body },
+    response: row,
+  };
+}
+
 export function registerSharedBills(router, pool, mutation) {
   registerTemplates(router, pool, mutation);
   router.get('/shared-bills', async (req, res) => {
@@ -96,11 +161,11 @@ export function registerSharedBills(router, pool, mutation) {
     const period = req.query.month ? billingMonth(month.parse(req.query.month)) : null;
     const property = uuid.optional().parse(req.query.property);
     const result = await pool.query(
-      billSelect +
-        ` WHERE b.org_id=$1 AND ($2::date IS NULL OR b.month=$2)
+      billSelect(true) +
+        ` WHERE b.org_id=$1 AND (($6 IS NULL AND $7='') OR scoped.amount IS NOT NULL) AND ($2::date IS NULL OR b.month=$2)
       AND ($3::uuid IS NULL OR b.property_id=$3) AND ($4='' OR strpos(lower(b.title||' '||p.name),lower($4))>0)
       ORDER BY b.month DESC,p.name,b.title,b.id LIMIT 26 OFFSET $5`,
-      [req.user.org_id, period, property ?? null, q, (page - 1) * 25],
+      [req.user.org_id, period, property ?? null, q, (page - 1) * 25, ...scopeValues(req.query).slice(1)],
     );
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
@@ -112,13 +177,15 @@ export function registerSharedBills(router, pool, mutation) {
       `SELECT * FROM (SELECT DISTINCT ON (b.series_id) b.id,b.title,p.name AS property,
       to_char(b.month,'YYYY-MM') AS month FROM hisaab_kitaab.shared_bills b
       JOIN hisaab_kitaab.properties p ON p.org_id=b.org_id AND p.id=b.property_id
-      WHERE b.org_id=$1 AND b.month<$2 AND b.cancelled_reason IS NULL AND NOT EXISTS (SELECT 1 FROM hisaab_kitaab.utility_schedules us WHERE us.org_id=b.org_id AND us.series_id=b.series_id)
+      WHERE b.org_id=$1 AND ($5::uuid IS NULL OR b.property_id=$5)
+      AND (($6::uuid IS NULL AND $7='') OR EXISTS(SELECT 1 FROM hisaab_kitaab.allocated_shares a LEFT JOIN hisaab_kitaab.leases l ON l.org_id=a.org_id AND l.id=a.lease_id WHERE a.org_id=b.org_id AND a.bill_id=b.id AND ($6 IS NULL OR a.unit_id=$6) AND ($7='' OR strpos(lower(l.resident),lower($7))>0)))
+      AND b.month<$2 AND b.cancelled_reason IS NULL AND NOT EXISTS (SELECT 1 FROM hisaab_kitaab.utility_schedules us WHERE us.org_id=b.org_id AND us.series_id=b.series_id)
       AND NOT EXISTS (SELECT 1 FROM hisaab_kitaab.shared_bills current WHERE current.org_id=b.org_id
         AND current.property_id=b.property_id AND current.series_id=b.series_id AND current.month=$2 AND current.cancelled_reason IS NULL)
       ORDER BY b.series_id,b.month DESC) previous
       WHERE ($3='' OR strpos(lower(title||' '||property),lower($3))>0)
       ORDER BY month DESC,property,title,id LIMIT 26 OFFSET $4`,
-      [req.user.org_id, period, q, (page - 1) * 25],
+      [req.user.org_id, period, q, (page - 1) * 25, ...scopeValues(req.query)],
     );
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
@@ -131,13 +198,17 @@ export function registerSharedBills(router, pool, mutation) {
       `SELECT coalesce(b.id,s.series_id) AS id,s.series_id AS "ruleId",b.id IS NULL AS fresh,CASE WHEN rev.effective_month>=coalesce(b.month,'1900-01-01') THEN rev.title ELSE coalesce(b.title,s.title) END AS title,p.name AS property,to_char(coalesce(b.month,s.start_month),'YYYY-MM') AS month,to_char(s.start_month,'YYYY-MM') AS start,
       to_char(s.end_month,'YYYY-MM') AS "lastMonth" FROM hisaab_kitaab.utility_schedules s
       JOIN hisaab_kitaab.properties p ON p.org_id=s.org_id AND p.id=s.property_id
-      LEFT JOIN LATERAL (SELECT id,title,month FROM hisaab_kitaab.shared_bills b WHERE b.org_id=s.org_id AND b.property_id=s.property_id AND b.series_id=s.series_id
+      LEFT JOIN LATERAL (SELECT id,title,month,recipe FROM hisaab_kitaab.shared_bills b WHERE b.org_id=s.org_id AND b.property_id=s.property_id AND b.series_id=s.series_id
         AND (NOT $3 OR b.month<$2) ORDER BY (b.cancelled_reason IS NULL) DESC,b.month DESC,b.id LIMIT 1) b ON true
-      LEFT JOIN LATERAL(SELECT r.title,r.effective_month FROM hisaab_kitaab.utility_revisions r WHERE r.org_id=s.org_id AND r.series_id=s.series_id AND r.effective_month<=$2 ORDER BY r.effective_month DESC LIMIT 1) rev ON true
-      WHERE s.org_id=$1 AND (b.id IS NOT NULL OR s.template IS NOT NULL) AND (NOT $3 OR (s.start_month<=$2 AND (s.end_month IS NULL OR s.end_month>=$2)
+      LEFT JOIN LATERAL(SELECT r.title,r.effective_month,r.template FROM hisaab_kitaab.utility_revisions r WHERE r.org_id=s.org_id AND r.series_id=s.series_id AND r.effective_month<=$2 ORDER BY r.effective_month DESC LIMIT 1) rev ON true
+      WHERE s.org_id=$1 AND ($5::uuid IS NULL OR s.property_id=$5)
+      AND (($6::uuid IS NULL AND $7='') OR EXISTS(SELECT 1 FROM hisaab_kitaab.units u WHERE u.org_id=s.org_id AND u.property_id=s.property_id
+          AND ($6 IS NULL OR u.id=$6) AND ($7='' OR EXISTS (SELECT 1 FROM hisaab_kitaab.leases l WHERE l.org_id=u.org_id AND l.unit_id=u.id AND l.start_month<=$2 AND (l.end_month IS NULL OR l.end_month>=$2) AND strpos(lower(l.resident),lower($7))>0))
+          AND jsonb_path_exists(CASE WHEN rev.effective_month>=coalesce(b.month,'1900-01-01') THEN rev.template ELSE coalesce(b.recipe,s.template) END,'$[*].**.targets[*] ? (@.unit == $unit)',jsonb_build_object('unit',u.id::text))))
+      AND (b.id IS NOT NULL OR s.template IS NOT NULL) AND (NOT $3 OR (s.start_month<=$2 AND (s.end_month IS NULL OR s.end_month>=$2)
         AND NOT EXISTS(SELECT 1 FROM hisaab_kitaab.shared_bills posted WHERE posted.org_id=s.org_id AND posted.property_id=s.property_id AND posted.series_id=s.series_id AND $2 BETWEEN coalesce(posted.service_start,posted.month) AND posted.month AND posted.cancelled_reason IS NULL)))
       ORDER BY p.name,title,s.series_id LIMIT 26 OFFSET $4`,
-      [req.user.org_id, period, due, (page - 1) * 25],
+      [req.user.org_id, period, due, (page - 1) * 25, ...scopeValues(req.query)],
     );
     res.json({ rows: rows.rows.slice(0, 25), more: rows.rowCount > 25 });
   });
@@ -213,26 +284,34 @@ export function registerSharedBills(router, pool, mutation) {
   });
 
   const postFields = billInput.extend({ confirmation: z.string().length(64) });
-  async function postBill(db, org, input, id) {
+  async function postBill(db, org, input, id, actor) {
     const body = billInput.parse(input);
     const { applied, shares, confirmation } = await preview(db, org, body, id);
     if (confirmation !== input.confirmation)
       throw new HttpError(409, 'The split or occupancy changed. Review the updated shares.');
     const period = billingMonth(body.month);
     const start = body.serviceStart ? billingMonth(body.serviceStart) : period;
-    if (start > period) throw new HttpError(422,'Service cannot start after the billing month.');
+    if (start > period) throw new HttpError(422, 'Service cannot start after the billing month.');
     let series = null;
     let row;
     if (id) {
       const prior = await billRow(db, org, id);
-      series = required(await db.query('SELECT series_id FROM hisaab_kitaab.shared_bills WHERE org_id=$1 AND id=$2',[org,id])).series_id;
+      series = required(
+        await db.query('SELECT series_id FROM hisaab_kitaab.shared_bills WHERE org_id=$1 AND id=$2', [
+          org,
+          id,
+        ]),
+      ).series_id;
       if (prior.cancelledReason) throw new HttpError(409, 'This expense was cancelled.');
       if (prior.version !== input.version)
         throw new HttpError(409, 'This bill has changed. Reopen it before editing.');
       if (prior.propertyId !== body.propertyId || prior.month !== body.month)
         throw new HttpError(422, 'The property and billing month are fixed once posted.');
       if (shares.reduce((sum, share) => sum + share.amount, 0) < prior.paid)
-        throw new HttpError(422, 'The managed portion would be less than payments already recorded. Correct those payments before revising the split.');
+        throw new HttpError(
+          422,
+          'The managed portion would be less than payments already recorded. Correct those payments before revising the split.',
+        );
       row = required(
         await db.query(
           `UPDATE hisaab_kitaab.shared_bills SET title=$3,total=$4,recipe=$5,version=version+1
@@ -241,7 +320,6 @@ export function registerSharedBills(router, pool, mutation) {
         ),
       );
     } else {
-
       if (input.ruleId) {
         const rule = required(
           await db.query(
@@ -250,6 +328,14 @@ export function registerSharedBills(router, pool, mutation) {
           ),
         );
         series = rule.series_id;
+      }
+      if (input.ruleId) {
+        const previous = await db.query(
+          'SELECT id FROM hisaab_kitaab.shared_bills WHERE org_id=$1 AND series_id=$2 AND month<$3 AND cancelled_reason IS NULL ORDER BY month DESC LIMIT 1',
+          [org, series, period],
+        );
+        if ((previous.rows[0]?.id ?? null) !== (input.reuseFrom ?? null))
+          throw new HttpError(409, 'Previous readings changed. Reopen this monthly entry.');
       }
       if (input.reuseFrom) {
         const previous = required(
@@ -279,14 +365,23 @@ export function registerSharedBills(router, pool, mutation) {
       );
     }
     if (series) {
-      const overlap = await db.query(`SELECT to_char(month,'YYYY-MM') AS month FROM hisaab_kitaab.shared_bills
+      const overlap = await db.query(
+        `SELECT to_char(month,'YYYY-MM') AS month FROM hisaab_kitaab.shared_bills
         WHERE org_id=$1 AND series_id=$2 AND id<>$3 AND cancelled_reason IS NULL
-          AND coalesce(service_start,month)<=$4 AND month>=$5 LIMIT 1`,[org,series,row.id,period,start]);
-      if(overlap.rowCount) throw new HttpError(409,'This period is already covered by the '+overlap.rows[0].month+' bill. Revise its service period and supplier amount before posting a separate bill.');
+          AND coalesce(service_start,month)<=$4 AND month>=$5 LIMIT 1`,
+        [org, series, row.id, period, start],
+      );
+      if (overlap.rowCount)
+        throw new HttpError(
+          409,
+          'This period is already covered by the ' +
+            overlap.rows[0].month +
+            ' bill. Revise its service period and supplier amount before posting a separate bill.',
+        );
     }
     await db.query(
-      'UPDATE hisaab_kitaab.shared_bills SET service_start=$5,occupied_only=$3,applied_recipe=$4 WHERE org_id=$1 AND id=$2',
-      [org, row.id, body.occupiedOnly, JSON.stringify(applied), start],
+      'UPDATE hisaab_kitaab.shared_bills SET provider=$6,service_start=$5,occupied_only=$3,applied_recipe=$4 WHERE org_id=$1 AND id=$2',
+      [org, row.id, body.occupiedOnly, JSON.stringify(applied), start, body.provider],
     );
     await db.query(
       `INSERT INTO hisaab_kitaab.bill_shares(org_id,property_id,bill_id,version,component,unit_id,lease_id,amount,handover_month)
@@ -303,9 +398,14 @@ export function registerSharedBills(router, pool, mutation) {
         shares.map((s) => (s.handover ? period : null)),
       ],
     );
+    if (input.payments?.length) {
+      requireAccess(actor, 'payments');
+      for (const payment of input.payments) await recordPayment(db, org, payment, row.id, actor, true);
+    }
     return {
+      depositCheck: { property: body.propertyId },
       event: id ? 'shared_bill.revised' : 'shared_bill.posted',
-      details: { ...body, ...row },
+      details: { ...body, ...row, payments: input.payments },
       response: row,
     };
   }
@@ -316,6 +416,7 @@ export function registerSharedBills(router, pool, mutation) {
     '/shared-bills',
     'billing',
     postFields.extend({
+      payments: z.array(paymentFields).max(30).default([]),
       reuseFrom: uuid.optional(),
       reuseVersion: z.number().int().positive().optional(),
       ruleId: uuid.optional(),
@@ -334,60 +435,9 @@ export function registerSharedBills(router, pool, mutation) {
     { replay: true },
   );
 
-  mutation(
-    router,
-    pool,
-    'post',
-    '/shared-bills/:id/payments',
-    'payments',
-    z.object({
-      payer: z.enum(['landlord', 'manager', 'tenant']),
-      leaseId: uuid.optional(),
-      amount: cents.min(1),
-      paidOn: date,
-      note: note.default(''),
-    }),
-    async (db, org, body, id) => {
-      const bill = await billRow(db, org, id);
-      if (bill.cancelledReason) throw new HttpError(409, 'This expense was cancelled.');
-      if (body.paidOn > billingToday()) throw new HttpError(422, 'Enter a payment date on or before today.');
-      if (body.amount > bill.managedTotal - bill.paid)
-        throw new HttpError(422, 'Payment exceeds the amount still owed to the supplier.');
-      let unit = null;
-      if (body.payer === 'tenant') {
-        if (!body.leaseId) throw new HttpError(422, 'Select the tenant who paid.');
-        const lease = required(
-          await db.query(
-            `SELECT unit_id,start_month::text FROM hisaab_kitaab.leases
-        WHERE org_id=$1 AND property_id=$2 AND id=$3`,
-            [org, bill.propertyId, body.leaseId],
-          ),
-        );
-        if (body.paidOn < lease.start_month)
-          throw new HttpError(422, 'Payment precedes the start of this lease.');
-        unit = lease.unit_id;
-      } else if (body.leaseId) throw new HttpError(422, 'Only a tenant payment can credit a lease.');
-      const row = required(
-        await db.query(
-          `INSERT INTO hisaab_kitaab.supplier_payments(org_id,property_id,bill_id,payer,unit_id,lease_id,amount,paid_on,note)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-          [
-            org,
-            bill.propertyId,
-            id,
-            body.payer,
-            unit,
-            body.leaseId ?? null,
-            body.amount,
-            body.paidOn,
-            body.note,
-          ],
-        ),
-      );
-      return { event: 'supplier.payment_recorded', details: { billId: id, ...row, ...body }, response: row };
-    },
-    { replay: true },
-  );
+  mutation(router, pool, 'post', '/shared-bills/:id/payments', 'payments', paymentFields, recordPayment, {
+    replay: true,
+  });
   mutation(
     router,
     pool,
@@ -406,7 +456,12 @@ export function registerSharedBills(router, pool, mutation) {
         id,
         body.reason,
       ]);
-      return { event: 'shared_bill.cancelled', details: { id, ...body }, response: { id } };
+      return {
+        depositCheck: { property: bill.propertyId, from: bill.month },
+        event: 'shared_bill.cancelled',
+        details: { id, ...body },
+        response: { id },
+      };
     },
     { replay: true },
   );
@@ -421,11 +476,16 @@ export function registerSharedBills(router, pool, mutation) {
       const row = required(
         await db.query(
           `UPDATE hisaab_kitaab.supplier_payments SET void_reason=$3
-      WHERE org_id=$1 AND id=$2 AND void_reason IS NULL RETURNING bill_id AS "billId"`,
+      WHERE org_id=$1 AND id=$2 AND void_reason IS NULL RETURNING bill_id AS "billId", lease_id AS "leaseId",paid_on::text AS "paidOn"`,
           [org, id, body.reason],
         ),
       );
-      return { event: 'supplier.payment_reversed', details: { ...row, id, ...body }, response: { id } };
+      return {
+        depositCheck: { lease: row.leaseId, from: row.paidOn },
+        event: 'supplier.payment_reversed',
+        details: { ...row, id, ...body },
+        response: { id },
+      };
     },
     { replay: true },
   );

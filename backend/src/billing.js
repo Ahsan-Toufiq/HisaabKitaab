@@ -1,3 +1,5 @@
+import {depositMonth} from './deposit-account.js';
+
 export function indexMonth(value) {
   const [year, month] = value.split('-').map(Number);
   return year * 12 + month - 1;
@@ -37,11 +39,13 @@ function forMonth(rows) {
   return grouped;
 }
 
-export function calculateLedger({ lease, terms, rules, entries, expenses, movements,pending=[] }, through) {
+export function calculateLedger({ lease, terms, rules, entries, expenses, movements,pending=[],deposits=[],initial_deposit=0 }, through) {
   const entriesByPeriod = new Map(entries.map(row => [row.rule_id + row.month.slice(0, 7), row]));
   const pendingMonths=forMonth(pending);
   const expenseMonths = forMonth(expenses);
   const movementMonths = forMonth(movements);
+  const depositState={held:0,unfunded:0};
+  const depositMonths=forMonth(deposits);
   const start = indexMonth(lease.start_month);
   const end = indexMonth(through);
   let termIndex = -1;
@@ -53,7 +57,8 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     const month = labelMonth(index);
     const opening = balance;
     const items = [];
-    const missing = (pendingMonths.get(month)??[]).map(row=>row.title);
+    const awaiting = [...(pendingMonths.get(month)??[])];
+    const missing = awaiting.map(row=>row.title);
     const active = !lease.end_month || month <= lease.end_month.slice(0, 7);
     while (terms[termIndex + 1]?.effective_month.slice(0, 7) <= month) termIndex++;
 
@@ -64,6 +69,7 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
         const entry = entriesByPeriod.get(rule.id + month);
         if (rule.kind === 'variable' && !entry) {
           missing.push(rule.title);
+          awaiting.push({month,title:rule.title,id:rule.id,kind:'variable'});
           continue;
         }
         const total = Number(entry?.amount ?? rule.amount);
@@ -76,16 +82,19 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     }
 
     const activity = (movementMonths.get(month) ?? []).map(row => ({ ...row, amount: Number(row.amount) }));
+    const posted=depositMonth(depositState,month,opening,items.reduce((s,i)=>s+i.amount,0),activity,depositMonths.get(month)??[],index===start?Number(initial_deposit):0);
+    items.push(...posted.items);
+    activity.push(...posted.activity);
     const charges = items.reduce((sum, item) => sum + item.amount, 0);
-    const paid = activity.reduce((sum, row) => sum + (row.kind === 'payment' ? row.amount : 0), 0);
-    const adjustments = activity.reduce((sum, row) => sum + (row.kind === 'adjustment' ? row.amount : 0), 0);
+    const paid = activity.reduce((sum, row) => sum + (['payment','deposit_payment'].includes(row.kind) ? row.amount : 0), 0);
+    const adjustments = activity.reduce((sum, row) => sum + (['adjustment','deposit_credit'].includes(row.kind) ? row.amount : 0), 0);
     const supplierCredits = activity.reduce((sum, row) => sum + (row.kind === 'supplier_credit' ? row.amount : 0), 0);
     balance = opening + paid + supplierCredits + adjustments - charges;
     if (!Number.isSafeInteger(balance)) throw new Error('Ledger exceeds supported balance range.');
     const status = missing.length || earlierMissing ? 'draft'
       : balance > 0 ? 'credit' : balance === 0 ? 'settled'
         : (paid || supplierCredits) ? 'partial' : opening < 0 ? 'carried' : 'due';
-    history.push({ month, opening, charges, paid, supplierCredits, adjustments, balance, status, items, missing, earlierMissing, activity });
+    history.push({ month, opening, charges, paid, supplierCredits, adjustments, balance, status, items, missing, awaiting, deposit:posted.deposit, earlierMissing, activity });
     earlierMissing += missing.length;
   }
   return { current: history.at(-1) ?? null, history: history.reverse() };

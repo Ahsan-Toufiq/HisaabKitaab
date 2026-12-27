@@ -33,6 +33,9 @@ const template = z
 export function registerTemplates(router, pool, mutation) {
   const fields = z.object({
     title: name,
+    provider: z.string().trim().max(120).default(''),
+    payer: z.enum(['landlord', 'manager', 'tenant']).nullable().default(null),
+    payerLease: uuid.nullable().default(null),
     start: month,
     propertyId: uuid,
     parts: template,
@@ -45,6 +48,15 @@ export function registerTemplates(router, pool, mutation) {
         b.propertyId,
       ]),
     );
+    if ((b.payer === 'tenant') !== Boolean(b.payerLease))
+      throw new HttpError(422, 'Select the paying lease.');
+    if (b.payerLease)
+      required(
+        await db.query(
+          'SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND property_id=$2 AND id=$3 AND start_month<=$4 AND (end_month IS NULL OR end_month>=$4)',
+          [org, b.propertyId, b.payerLease, billingMonth(b.start)],
+        ),
+      );
     const units = new Set();
     function split(rows, method) {
       if (new Set(rows.map((t) => t.unit)).size !== rows.length)
@@ -62,7 +74,8 @@ export function registerTemplates(router, pool, mutation) {
       for (const m of p.meters) {
         if (seen.has(m.id) || (m.parent && !seen.has(m.parent)))
           throw new HttpError(422, 'Check the meter connections.');
-        if (m.calculationOnly && m.targets.length) throw new HttpError(422,'Clear recipients for a calculation-only meter.');
+        if (m.calculationOnly && m.targets.length)
+          throw new HttpError(422, 'Clear recipients for a calculation-only meter.');
         if (!m.calculationOnly && !m.targets.length && !p.meters.some((child) => child.parent === m.id))
           throw new HttpError(422, 'Choose who pays for ' + m.label + '.');
         seen.add(m.id);
@@ -93,16 +106,38 @@ export function registerTemplates(router, pool, mutation) {
           'Choose a month after all posted bills. For a posted period, edit its bill.',
         );
       await db.query(
-        `INSERT INTO hisaab_kitaab.utility_revisions(org_id,property_id,series_id,effective_month,title,template,occupied_only) VALUES($1,$2,$3,$4,$5,$6,$7)
-          ON CONFLICT(org_id,property_id,series_id,effective_month) DO UPDATE SET title=excluded.title,template=excluded.template,occupied_only=excluded.occupied_only`,
-        [org, b.propertyId, existing, period, b.title, JSON.stringify(b.parts), b.occupiedOnly],
+        `INSERT INTO hisaab_kitaab.utility_revisions(org_id,property_id,series_id,effective_month,title,template,occupied_only,provider,payer,payer_lease) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          ON CONFLICT(org_id,property_id,series_id,effective_month) DO UPDATE SET title=excluded.title,template=excluded.template,occupied_only=excluded.occupied_only,provider=excluded.provider,payer=excluded.payer,payer_lease=excluded.payer_lease`,
+        [
+          org,
+          b.propertyId,
+          existing,
+          period,
+          b.title,
+          JSON.stringify(b.parts),
+          b.occupiedOnly,
+          b.provider,
+          b.payer,
+          b.payerLease,
+        ],
       );
       return { event: 'utility.rule_revised', response: { id: existing }, details: { id: existing, ...b } };
     }
     const id = randomUUID();
     await db.query(
-      'INSERT INTO hisaab_kitaab.utility_schedules(org_id,property_id,series_id,start_month,title,template,occupied_only) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [org, b.propertyId, id, billingMonth(b.start), b.title, JSON.stringify(b.parts), b.occupiedOnly],
+      'INSERT INTO hisaab_kitaab.utility_schedules(org_id,property_id,series_id,start_month,title,template,occupied_only,provider,payer,payer_lease) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [
+        org,
+        b.propertyId,
+        id,
+        billingMonth(b.start),
+        b.title,
+        JSON.stringify(b.parts),
+        b.occupiedOnly,
+        b.provider,
+        b.payer,
+        b.payerLease,
+      ],
     );
     return { event: 'utility.rule_created', response: { id }, details: { id, ...b } };
   }
@@ -117,7 +152,9 @@ export function registerTemplates(router, pool, mutation) {
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.title ELSE coalesce(b.title,s.title) END AS title,
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.template ELSE coalesce(b.recipe,s.template) END AS parts,
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.occupied_only ELSE coalesce(b.occupied_only,s.occupied_only) END AS "occupiedOnly",
-      b.recipe AS previous,to_char(b.month,'YYYY-MM') AS month,b.version,b.id AS "previousId"
+      CASE WHEN r.effective_month IS NULL THEN s.provider ELSE r.provider END AS provider,
+      CASE WHEN r.effective_month IS NULL THEN s.payer ELSE r.payer END AS payer,
+      CASE WHEN r.effective_month IS NULL THEN s.payer_lease ELSE r.payer_lease END AS "payerLease",b.recipe AS previous,to_char(b.month,'YYYY-MM') AS month,b.version,b.id AS "previousId"
       FROM hisaab_kitaab.utility_schedules s JOIN hisaab_kitaab.properties p ON p.org_id=s.org_id AND p.id=s.property_id
       LEFT JOIN LATERAL(SELECT * FROM hisaab_kitaab.shared_bills b WHERE b.org_id=s.org_id AND b.series_id=s.series_id AND b.month<$3 AND b.cancelled_reason IS NULL ORDER BY b.month DESC LIMIT 1)b ON true
       LEFT JOIN LATERAL(SELECT * FROM hisaab_kitaab.utility_revisions r WHERE r.org_id=s.org_id AND r.series_id=s.series_id AND r.effective_month<=$3 ORDER BY r.effective_month DESC LIMIT 1)r ON true
@@ -125,7 +162,16 @@ export function registerTemplates(router, pool, mutation) {
         [req.user.org_id, uuid.parse(req.params.id), period],
       ),
     );
-    const readings = new Map((row.previous ?? []).flatMap((p) => p.meters ?? []).map((m) => [m.id, m]));
+    // Read by stable meter ID, including meters reintroduced by a schedule revision.
+    const history = await pool.query(
+      `SELECT DISTINCT ON (meter->>'id') meter,to_char(b.month,'YYYY-MM') AS month
+      FROM hisaab_kitaab.shared_bills b CROSS JOIN LATERAL jsonb_array_elements(b.recipe) part
+      CROSS JOIN LATERAL jsonb_array_elements(part->'meters') meter
+      WHERE b.org_id=$1 AND b.series_id=$2 AND b.month<$3 AND b.cancelled_reason IS NULL
+      ORDER BY meter->>'id',b.month DESC,b.id`,
+      [req.user.org_id, row.id, period],
+    );
+    const readings = new Map(history.rows.map((r) => [r.meter.id, { ...r.meter, sourceMonth: r.month }]));
     row.parts = (row.parts ?? []).map((p) =>
       p.method !== 'meter'
         ? p
@@ -133,6 +179,7 @@ export function registerTemplates(router, pool, mutation) {
             ...p,
             meters: p.meters.map((m) => ({
               ...m,
+              sourceMonth: readings.get(m.id)?.sourceMonth,
               closing: readings.get(m.id)?.closing,
               closedOn: readings.get(m.id)?.closedOn,
             })),

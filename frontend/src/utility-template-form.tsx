@@ -1,3 +1,4 @@
+import { SupplierPayer } from './supplier-payer';
 import { useState } from 'react';
 import { PropertyPicker } from './properties';
 import { draftParts, type Detail, newPart, scaled, type DraftTarget } from './shared-bill-model';
@@ -18,6 +19,8 @@ export function UtilityTemplateForm({
 }) {
   const [property, setProperty] = useState(initial?.propertyId ?? ''),
     [parts, setParts] = useState(() => (initial ? draftParts(initial.parts, true, false) : [newPart()]));
+  const [payer, setPayer] = useState(initial?.payer ?? ''),
+    [lease, setLease] = useState(initial?.payerLease ?? '');
   const targets = (rows: DraftTarget[], weighted: boolean) =>
     rows.map((t) => ({ unit: t.unit, weight: weighted ? scaled(t.percent, 2, 'percentage') : 1 }));
   return (
@@ -50,6 +53,9 @@ export function UtilityTemplateForm({
           {
             propertyId: property,
             title,
+            provider: value(f, 'provider'),
+            payer: payer || null,
+            payerLease: lease || null,
             start: value(f, 'start'),
             occupiedOnly: value(f, 'vacant') === 'occupied',
             parts: recipe,
@@ -68,6 +74,9 @@ export function UtilityTemplateForm({
           placeholder="e.g. Building electricity"
         />
       </Label>
+      <Label title="Provider (optional)">
+        <input name="provider" maxLength={120} defaultValue={initial?.provider} />
+      </Label>
       {initial ? (
         <p>{initial.property}</p>
       ) : (
@@ -76,6 +85,8 @@ export function UtilityTemplateForm({
           current={property}
           change={(id) => {
             setProperty(id);
+            setPayer('');
+            setLease('');
             setParts([newPart()]);
           }}
         />
@@ -102,6 +113,18 @@ export function UtilityTemplateForm({
             remove={() => setParts(parts.filter((old) => old.id !== p.id))}
           />
         ))}
+      {property && (
+        <SupplierPayer
+          property={property}
+          token={token}
+          payer={payer}
+          lease={lease}
+          set={(p, l) => {
+            setPayer(p);
+            setLease(l);
+          }}
+        />
+      )}
       {property && (
         <button type="button" className="text-button" onClick={() => setParts([...parts, newPart()])}>
           Add another component

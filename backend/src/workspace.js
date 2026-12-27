@@ -1,10 +1,11 @@
+import {verifyDepositHistory} from './deposit-integrity.js';
 import { registerTenantAssets } from "./tenant-assets.js";
 import {registerCollections} from './collections.js';
 import { registerSharedBills } from './shared-bills.js';
 import { z } from 'zod';
 import { digest, invite, requireAccess } from './auth.js';
 import {checkStay, checkOccupancy, leaseDetails, registerLeaseRecords } from './lease-records.js';
-import { isScheduled } from './billing.js';
+import { billingToday,isScheduled } from './billing.js';
 import { transaction } from './db.js';
 import { HttpError, required } from './errors.js';
 import { billingMonth, cents, date, month, name, note, paging, permissions, propertyFields, username, uuid } from './validation.js';
@@ -29,7 +30,8 @@ function mutation(router, pool, method, path, access, schema, run, { replay = fa
           return previous.rows[0].response;
         }
       }
-      const { event, details, response } = await run(db, org, body, id);
+      const { event, details, response,depositCheck } = await run(db, org, body, id,current);
+      if(depositCheck)await verifyDepositHistory(db,org,depositCheck);
       await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
         VALUES ($1,$2,$3,$4)`, [org, req.user.id, event, details]);
       if (key) await db.query(`INSERT INTO hisaab_kitaab.write_requests(actor_id,key,fingerprint,response)
@@ -86,8 +88,8 @@ export function registerWorkspace(router, pool) {
       FROM hisaab_kitaab.leases l
       JOIN hisaab_kitaab.units u ON (u.org_id,u.property_id,u.id)=(l.org_id,l.property_id,l.unit_id)
       JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(l.org_id,l.property_id)
-      WHERE l.org_id=$1 AND ($4::uuid IS NULL OR l.property_id=$4) AND ($2='' OR strpos(lower(l.resident||' '||u.label||' '||p.name),lower($2))>0)
-      ORDER BY l.resident,l.id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25, property ?? null]);
+      WHERE l.org_id=$1 AND ($4::uuid IS NULL OR l.property_id=$4) AND strpos(lower(p.name),lower($5))>0 AND strpos(lower(u.label),lower($6))>0 AND strpos(lower(l.resident),lower($7))>0 AND ($2='' OR strpos(lower(l.resident||' '||u.label||' '||p.name),lower($2))>0)
+      ORDER BY l.resident,l.id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25, property ?? null,...['place','flat','tenant'].map(k=>paging.shape.q.parse(req.query[k]))]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
 
@@ -143,7 +145,7 @@ export function registerWorkspace(router, pool) {
     await leasePeriod(db, org, id, period);
     await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
       VALUES ($1,$2,$3,$4)`, [org, id, period, body.amount]);
-    return { event: 'rent.scheduled', details: { id, ...body } };
+    return { depositCheck:{lease:id,from:body.month},event: 'rent.scheduled', details: { id, ...body } };
   });
 
   mutation(router, pool, 'patch', '/leases/:id', 'admin', z.object({ end: month, moveOut:date.optional(),utilities:z.enum(['outgoing','property','incoming']).optional() }), async (db, org, body, id) => {
@@ -162,7 +164,7 @@ export function registerWorkspace(router, pool) {
       const incoming=await db.query('SELECT id FROM hisaab_kitaab.leases WHERE org_id=$1 AND unit_id=$2 AND start_month>$3 ORDER BY start_month LIMIT 1',[org,moved.unit_id,moved.start_month]);
       await db.query('INSERT INTO hisaab_kitaab.handovers(org_id,property_id,unit_id,departing_id,month,recipient,incoming_id) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,moved.property_id,moved.unit_id,id,period,body.utilities,incoming.rows[0]?.id??null]);
     }
-    return { event: 'lease.ended', details: { id, end, moveOut:body.moveOut,utilities:body.utilities } };
+    return { depositCheck:{lease:id,from:body.end},event: 'lease.ended', details: { id, end, moveOut:body.moveOut,utilities:body.utilities } };
   });
 
   router.get('/charges', async (req, res) => {
@@ -176,11 +178,14 @@ export function registerWorkspace(router, pool) {
         (t.org_id,t.property_id,t.rule_id)=(r.org_id,r.property_id,r.id)) AS target_count
       FROM hisaab_kitaab.charge_rules r JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(r.org_id,r.property_id)
       LEFT JOIN hisaab_kitaab.variable_entries e ON (e.org_id,e.property_id,e.rule_id,e.month)=(r.org_id,r.property_id,r.id,$2::date)
-      WHERE r.org_id=$1 AND ($3='rules' OR (
+      WHERE r.org_id=$1 AND ($5::uuid IS NULL OR r.property_id=$5)
+      AND EXISTS(SELECT 1 FROM hisaab_kitaab.rule_targets t WHERE t.org_id=r.org_id AND t.rule_id=r.id AND ($6::uuid IS NULL OR t.unit_id=$6)
+      AND ($7='' OR EXISTS(SELECT 1 FROM hisaab_kitaab.leases l WHERE l.org_id=t.org_id AND l.unit_id=t.unit_id AND (t.lease_id IS NULL OR t.lease_id=l.id) AND l.start_month<=$2 AND (l.end_month IS NULL OR l.end_month>=$2) AND strpos(lower(l.resident),lower($7))>0)))
+      AND ($3='rules' OR (
         r.kind='variable' AND r.start_month<=$2 AND (r.end_month IS NULL OR r.end_month>=$2)
         AND mod((extract(year FROM $2::date)-extract(year FROM r.start_month))*12
           +extract(month FROM $2::date)-extract(month FROM r.start_month), r.interval_months)=0))
-      ORDER BY p.name,r.title,r.id LIMIT 26 OFFSET $4`, [req.user.org_id, billingMonth(period), mode, (page - 1) * 25]);
+      ORDER BY p.name,r.title,r.id LIMIT 26 OFFSET $4`, [req.user.org_id, billingMonth(period), mode, (page - 1) * 25,uuid.optional().parse(req.query.property),uuid.optional().parse(req.query.unit),paging.shape.q.parse(req.query.tenant)]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
 
@@ -211,7 +216,7 @@ export function registerWorkspace(router, pool) {
     await db.query(`INSERT INTO hisaab_kitaab.rule_targets(org_id,property_id,rule_id,unit_id,weight,lease_id)
       SELECT $1,$2,$3,unit_id,weight,lease_id FROM unnest($4::uuid[],$5::integer[],$6::uuid[]) AS target(unit_id,weight,lease_id)`,
     [org, body.propertyId, row.id, ids, weights, body.targets.map(target => target.leaseId ?? null)]);
-    return created('charge.created', row, body);
+    return {...created('charge.created', row, body),depositCheck:{rule:row.id,from:body.start}};
   });
 
   mutation(router, pool, 'patch', '/charges/:id', 'admin', z.object({ end: month }), async (db, org, body, id) => {
@@ -222,7 +227,7 @@ export function registerWorkspace(router, pool) {
     const later = await db.query('SELECT 1 FROM hisaab_kitaab.variable_entries WHERE org_id=$1 AND rule_id=$2 AND month>$3 LIMIT 1', [org, id, end]);
     if (later.rowCount) throw new HttpError(409, 'Entered expenses exist after the requested end month.');
     await db.query('UPDATE hisaab_kitaab.charge_rules SET end_month=$3 WHERE org_id=$1 AND id=$2', [org, id, end]);
-    return { event: 'charge.ended', details: { id, end } };
+    return { depositCheck:{rule:id,from:end},event: 'charge.ended', details: { id, end } };
   });
 
   mutation(router, pool, 'put', '/charges/:id/entry', 'billing', z.object({ month, amount: cents, reading: note.default('') }),
@@ -236,7 +241,7 @@ export function registerWorkspace(router, pool) {
       await db.query(`INSERT INTO hisaab_kitaab.variable_entries(org_id,property_id,rule_id,month,amount,reading)
         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (org_id,property_id,rule_id,month)
         DO UPDATE SET amount=excluded.amount,reading=excluded.reading`, [...key, body.amount, body.reading]);
-      return { event: 'expense.entry_saved', details: { ruleId: id, previous: previous.rows[0] ?? null, ...body } };
+      return { depositCheck:{rule:id,from:body.month},event: 'expense.entry_saved', details: { ruleId: id, previous: previous.rows[0] ?? null, ...body } };
     });
 
   mutation(router, pool, 'post', '/leases/:id/expenses', 'billing',
@@ -248,7 +253,7 @@ export function registerWorkspace(router, pool) {
         SELECT $1,$2,$3,title,amount,credit FROM unnest($4::text[],$5::bigint[],$6::boolean[]) AS item(title,amount,credit) RETURNING id`,
       [org, lease, period, body.items.map(item => item.title), body.items.map(item => item.amount),body.items.map(item=>item.credit)]);
       const ids = rows.rows.map(row => row.id);
-      return { event: 'expenses.added', details: { lease, ...body, ids }, response: { ids } };
+      return { depositCheck:{lease,from:body.month},event: 'expenses.added', details: { lease, ...body, ids }, response: { ids } };
     }, { replay: true });
 
   mutation(router, pool, 'put', '/leases/:id/note', 'billing',
@@ -274,7 +279,7 @@ export function registerWorkspace(router, pool) {
         const row = required(await db.query(`INSERT INTO hisaab_kitaab.movements
           (org_id,lease_id,month,kind,amount,note,received_on,method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [org, lease, period, kind, body.amount, body.note, body.receivedOn ?? null,body.method??'']));
-        return created('ledger.' + kind, row, { lease, ...body });
+        return {...created('ledger.' + kind, row, { lease, ...body }),depositCheck:{lease,from:body.month}};
       }, { replay: true });
   }
 
@@ -316,16 +321,28 @@ export function registerWorkspace(router, pool) {
     return { event: 'user.reinvited', details: { id }, response: { code: await invite(db, id) } };
   });
 
+  router.get('/properties/:id/renewals',async(req,res)=>{
+    requireAccess(req.user,'admin');
+    const {page}=paging.parse(req.query);
+    const rows=await pool.query(`SELECT l.id,l.resident,u.label,f.valid_until::text AS expires,f.valid_until<$3 AS expired
+      FROM hisaab_kitaab.leases l JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id
+      JOIN hisaab_kitaab.identity_files f ON f.org_id=l.org_id AND f.lease_id=l.id AND f.slot='agreement'
+      WHERE l.org_id=$1 AND l.property_id=$2 AND coalesce(l.move_in,l.start_month)<=$3
+        AND coalesce(l.move_out,(l.end_month+interval '1 month - 1 day')::date,'infinity'::date)>=$3
+        AND f.valid_until-coalesce(f.remind_days,30)<=$3 ORDER BY f.valid_until,l.id LIMIT 26 OFFSET $4`,
+      [req.user.org_id,uuid.parse(req.params.id),billingToday(),(page-1)*25]);
+    res.json({rows:rows.rows.slice(0,25),more:rows.rowCount>25});
+  });
   router.get('/properties/:id/occupancies', async (req,res) => {
     requireAccess(req.user,'read');
     const {page,q}=paging.parse(req.query);
-    const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,
+    const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,l.start_month::text,l.end_month::text,CASE WHEN $5 THEN l.phone END AS phone,CASE WHEN $5 THEN l.cnic END AS cnic,(SELECT json_agg(json_build_object('month',effective_month::text,'amount',amount) ORDER BY effective_month) FROM hisaab_kitaab.rent_terms t WHERE t.org_id=l.org_id AND t.lease_id=l.id) AS terms,
         coalesce(l.move_in::text,to_char(l.start_month,'YYYY-MM')) AS arrival,
         coalesce(l.move_out::text,to_char(l.end_month,'YYYY-MM')) AS departure
       FROM hisaab_kitaab.leases l JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id
       WHERE l.org_id=$1 AND l.property_id=$2 AND strpos(lower(l.resident||' '||u.label),lower($3))>0
       ORDER BY coalesce(l.move_in,l.start_month) DESC,u.label,l.id LIMIT 26 OFFSET $4`,
-      [req.user.org_id,uuid.parse(req.params.id),q,(page-1)*25]);
+      [req.user.org_id,uuid.parse(req.params.id),q,(page-1)*25,req.user.role==='admin']);
     res.json({rows:result.rows.slice(0,25), more:result.rowCount>25});
   });
 
@@ -334,10 +351,15 @@ export function registerWorkspace(router, pool) {
     const documents = z.enum(['all','documents']).default('all').parse(req.query.show);
     const { page,q } = paging.parse(req.query);
     const result = await pool.query(`SELECT a.id,a.action,a.details,a.created_at,u.name AS actor FROM hisaab_kitaab.audit_events a
-      JOIN hisaab_kitaab.users u ON u.id=a.actor_id WHERE a.org_id=$1 AND ($3='all' OR a.action='invoice.issued')
-      AND strpos(lower(concat_ws(' ',replace(a.action,'.',' '),u.name,a.details->>'resident',a.details->>'unit',a.details->>'month',a.details->>'title',a.details->>'property',a.details->>'filename')),lower($4))>0
+      JOIN hisaab_kitaab.users u ON u.id=a.actor_id LEFT JOIN hisaab_kitaab.leases l ON l.org_id=a.org_id AND l.id::text=coalesce(a.details->>'lease',a.details->>'leaseId',CASE WHEN a.action LIKE 'lease.%' THEN a.details->>'id' END)
+      WHERE strpos(lower(concat_ws(' ',l.resident,a.details->>'resident')),lower($5))>0
+      AND strpos(replace(a.action,'.',' '),lower($6))>0
+      AND ($7::int IS NULL OR extract(month FROM a.created_at AT TIME ZONE 'Asia/Karachi')=$7)
+      AND ($8::int IS NULL OR extract(year FROM a.created_at AT TIME ZONE 'Asia/Karachi')=$8)
+      AND a.org_id=$1 AND ($3='all' OR a.action='invoice.issued')
+      AND strpos(lower(concat_ws(' ',replace(a.action,'.',' '),l.resident,u.name,a.details->>'resident',a.details->>'unit',a.details->>'month',a.details->>'title',a.details->>'property',a.details->>'filename')),lower($4))>0
       ORDER BY a.id DESC LIMIT 26 OFFSET $2`,
-    [req.user.org_id, (page - 1) * 25,documents,q]);
+    [req.user.org_id, (page - 1) * 25,documents,q,paging.shape.q.parse(req.query.tenant),paging.shape.q.parse(req.query.action),z.coerce.number().int().min(1).max(12).optional().parse(req.query.month),z.coerce.number().int().min(2000).max(2099).optional().parse(req.query.year)]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
 }

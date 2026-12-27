@@ -17,21 +17,23 @@ export type Charge = {
   entered: string | null; reading: string | null; interval_months: number;
   start_month: string; end_month: string | null; target_count: number;
 };
+export type PendingEntry = {id:string;title:string;month:string;kind:"utility"|"variable"};
+export type BillingTarget = PendingEntry & {property:string;propertyId:string;leaseId:string};
 export type Statement = {
   month: string; opening: number; charges: number; paid: number; supplierCredits: number; adjustments: number; balance: number;
   status: 'draft' | 'credit' | 'settled' | 'partial' | 'carried' | 'due'; earlierMissing: number;
   items: { title: string; kind: string; amount: number }[];
-  missing: string[];
-  activity: { kind: 'payment' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
+  missing: string[];awaiting?:PendingEntry[];
+  activity: { kind: 'payment' | 'deposit_payment' | 'deposit_credit' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
   stamp:{label:string;date:string|null};overdue: boolean;
-  pendingMonths?: {month:string;entries:string[]}[];
+  pendingMonths?: {month:string;entries:string[];awaiting?:PendingEntry[]}[];
   statementMonths: string[];
   dueDate: string | null;
   paymentInstructions: string;
   note: { body: string; color: string } | null;
-  lease: Lease & { address: string; organization: string };
+  lease: Lease & {property_id:string; address: string; organization: string };
   current: Statement;
   history: Omit<Statement, 'items' | 'missing' | 'activity'>[];
 };

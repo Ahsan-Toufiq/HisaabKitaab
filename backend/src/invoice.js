@@ -148,19 +148,21 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     face: serif,
   });
   label('Due date  ' + displayValue(dateLabel(dueDate)), left + width * 0.45, y + 32, width * 0.25);
-  if (stamp) {
+  if (stamp && !['Unpaid','Amount due'].includes(stamp.label)) {
+    const color = ({Paid:'#146238','Partially paid':'#795400','Closed without payment':'#a02432'})[stamp.label] ?? ink;
+    const fill = ({Paid:'#e6f4eb','Partially paid':'#fff1aa','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
     const seal = stamp.label === 'Closed without payment' ? 'CLOSED WITHOUT PAY' : stamp.label.toUpperCase();
     const x = right - 139,
       top = y + 6,
       w = 127,
       h = 39;
     doc.save().rotate(-3, { origin: [x + w / 2, top + h / 2] });
-    doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).strokeColor(ink).stroke();
-    doc
+    doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).fillAndStroke(fill,color);
+    doc.strokeColor(color)
       .roundedRect(x + 3, top + 3, w - 6, h - 6, 1)
       .lineWidth(0.55)
       .stroke();
-    text(seal, x + 6, top + 6, w - 12, { size: seal.length > 14 ? 9 : 12, align: 'center' });
+    text(seal, x + 6, top + 6, w - 12, { color, size: seal.length > 14 ? 9 : 12, align: 'center' });
     text(stamp.date ? dateLabel(stamp.date) : 'ACCOUNT STATUS', x + 6, top + 23, w - 12, {
       size: 7,
       color: muted,
@@ -203,7 +205,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
         ? 'Payment received'
         : m.kind === 'supplier_credit'
           ? 'Supplier reimbursement'
-          : 'Balance adjustment',
+          : m.kind==='deposit_payment' ? 'Deposit received' : m.kind==='deposit_credit' ? 'Deposit credit' : 'Balance adjustment',
       m.method,
       m.note,
       signed(-m.amount),
@@ -215,6 +217,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   text('PKR ' + amount(Math.abs(current.balance)), right - 150, y + 4, 144, { size: 11, align: 'right' });
   y += 28;
   for (const bill of details?.bills ?? []) {
+    if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
     for (const part of bill.parts) {
       if (part.method !== 'meter') {
         const target = part.targets.find((t) => t.unit === lease.unit_id);
@@ -300,13 +303,10 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       );
     }
   }
-  const cash = (details?.deposits ?? []).filter((e) => e.kind !== 'increased');
-  const activity = cash.filter((e) => e.occurred_on.startsWith(current.month));
+  const activity = (current.deposit?.transactions??[]).filter(e=>['received','funded','returned','deducted','applied'].includes(e.kind));
   if (activity.length) {
-    const change = (e) => Number(e.amount) * (e.kind === 'received' ? 1 : -1);
-    const opening = cash
-      .filter((e) => e.occurred_on.slice(0, 7) < current.month)
-      .reduce((s, e) => s + change(e), 0);
+    const change = (e) => Number(e.heldDelta??e.amount) * (['received','funded'].includes(e.kind) ? 1 : -1);
+    const opening = current.deposit.openingHeld;
     table(
       'Security deposit',
       [
@@ -319,7 +319,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
         ['', 'Previously held', '', amount(opening)],
         ...activity.map((e) => [
           dateLabel(e.occurred_on),
-          { received: 'Deposit received', returned: 'Deposit returned', deducted: 'Expense deducted' }[
+          { funded:'From bill payment', applied:'Applied to bill', received: 'Deposit received', returned: 'Deposit returned', deducted: 'Expense deducted' }[
             e.kind
           ],
           e.note,

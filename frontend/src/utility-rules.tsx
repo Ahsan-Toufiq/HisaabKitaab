@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect,useState } from 'react';
 import { UtilityTemplateForm } from './utility-template-form';
 import { BillEditor } from './shared-expenses';
 import { can, monthLabel, save, useResource, type Page } from './api';
@@ -19,18 +19,35 @@ export function UtilityRules({
   revision,
   refresh,
   notify,
+  afterPost,
+  clearJump,
+  initialSeries,
+  scope,
   view,
-}: { view: 'rules' | 'variable' } & ScreenProps) {
+}: {
+  afterPost?: () => void;
+  clearJump: () => void;
+  initialSeries?: string;
+  scope?: string;
+  view: 'rules' | 'variable';
+} & ScreenProps) {
   const [page, setPage] = useState(1),
-    [id, select] = useState(''),
+    [id, select] = useState(initialSeries ?? ''),
     [stop, end] = useState<Rule>();
+  useEffect(()=>setPage(1),[scope]);
   const token = session.token;
   const rules = useResource<Page<Rule>>(
-    '/utility-rules?month=' + month + '&view=' + (view === 'rules' ? 'all' : 'due') + '&page=' + page,
+    '/utility-rules?month=' +
+      month +
+      '&view=' +
+      (view === 'rules' ? 'all' : 'due') +
+      '&page=' +
+      page +
+      (scope ?? ''),
     token,
     revision,
   );
-  const [series, setSeries] = useState('');
+  const [series, setSeries] = useState(initialSeries ?? '');
   const [modify, setModify] = useState(false);
   const source = useResource<Detail>(
     id ? '/utility-templates/' + series + '?month=' + month : null,
@@ -38,11 +55,13 @@ export function UtilityRules({
     revision,
   );
   const done = () => {
+    clearJump();
     select('');
     setModify(false);
     end(undefined);
     refresh();
     notify(view === 'variable' ? 'Monthly utility posted.' : 'Utility schedule updated.');
+    if (view === 'variable' && initialSeries) afterPost?.();
   };
   return (
     <section className="line-section">
@@ -94,6 +113,7 @@ export function UtilityRules({
         <Dialog
           title={modify ? 'Edit monthly split' : 'Monthly utility entry'}
           close={() => {
+            clearJump();
             select('');
           }}
         >
@@ -101,6 +121,7 @@ export function UtilityRules({
             <UtilityTemplateForm token={token} initial={source.data} month={month} done={done} />
           ) : source.data ? (
             <BillEditor
+              mayPay={can(session.user, 'payments')}
               ruleId={series}
               fresh={!source.data.previousId}
               editor={{ kind: 'reuse', bill: source.data }}

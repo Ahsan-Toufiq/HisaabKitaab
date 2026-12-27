@@ -384,15 +384,15 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     const first=await post('/shared-bills',staff,{...await checked(bill),ruleId:rule.id},201,randomUUID());
     assert.ok((await request('/utility-rules?month=2025-02&view=due',{token:staff})).rows.some(r=>r.id===first.id));
     const jan=(await request(path+'/ledger?month=2025-01',{token:admin}));
-    assert.equal(jan.current.balance,-105000);
-    assert.equal(jan.stamp.label,'Closed without payment');
+    assert.equal(jan.current.balance,-155000);
+    assert.equal(jan.stamp.label,'Partially paid');
     const feb=await request(path+'/ledger?month=2025-02',{token:admin});
     assert.ok(feb.current.missing.includes(bill.title));
     await post(path+'/payment',admin,{month:'2025-01',receivedOn:'2025-01-22',amount:85000,method:'Bank'},201,randomUUID());
     const collection='/collections?month=2025-01&property='+prop.id+'&status=partial&overdue=yes';
     const filtered=await request(collection,{token:admin});
     assert.equal(filtered.count,1);
-    assert.equal(filtered.totalDue,20000);
+    assert.equal(filtered.totalDue,70000);
     assert.equal((await request(collection,{token:outsider})).count,0);
     await request(collection,{token:aliceToken,status:403});
     await patch(path,admin,{end:'2025-01',moveOut:'2025-02-05',utilities:'incoming'});
@@ -403,11 +403,54 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     const march=await request('/leases/'+newLease.id+'/ledger?month=2025-03',{token:admin});
     assert.equal(march.current.opening,0);
     assert.equal(march.current.charges,135000);
-    assert.equal((await request(path+'/ledger?month=2025-02',{token:admin})).current.balance,-20000);
+    assert.equal((await request(path+'/ledger?month=2025-02',{token:admin})).current.balance,-170000);
     await put('/shared-bills/'+later.id+'/schedule',admin,{end:'2025-02'});
     assert.ok(!(await request('/utility-rules?month=2025-03&view=due',{token:staff})).rows.some(r=>r.id===later.id));
   });
 
+  await t.test('walkthrough scopes, settlement replay and private document versions', async () => {
+    const property=await post('/properties',admin,{name:'Review Court',address:''});
+    const unit=await post('/properties/'+property.id+'/units',admin,{label:'Review 101'});
+    const lease=await post('/leases',admin,{propertyId:property.id,unitId:unit.id,resident:'Review Resident',start:'2025-01',amount:10000});
+    const rule={propertyId:property.id,property:property.id,start:'2025-01',title:'Review water',provider:'Water Board',parts:[{label:'Water',method:'equal',targets:[{unit:unit.id,weight:1}]}],occupiedOnly:false,payer:'tenant',payerLease:lease.id};
+    const {id}=await post('/utility-templates',admin,rule,201,randomUUID());
+    const setup=await request('/utility-templates/'+id+'?month=2025-01',{token:admin});
+    assert.deepEqual([setup.payer,setup.payerLease,setup.provider],['tenant',lease.id,'Water Board']);
+    const scoped='&property='+property.id+'&unit='+unit.id+'&tenant=Review%20Resident';
+    assert.equal((await request('/utility-rules?month=2025-01'+scoped,{token:admin})).rows.length,1);
+    const before=await request('/leases/'+lease.id+'/ledger?month=2025-01',{token:admin});
+    assert.equal(before.current.awaiting[0].id,id);
+    const body={...rule,month:'2025-01',total:8000,parts:[{...rule.parts[0],amount:8000}]};
+    const preview=await post('/shared-bills/preview',admin,body,200);
+    const paidOn='2025-01-10';
+    const payload={...body,confirmation:preview.confirmation,ruleId:id,payments:[{payer:'landlord',amount:3000,paidOn},{payer:'tenant',leaseId:lease.id,amount:5000,paidOn}]};
+    await post('/shared-bills',staff,payload,403,randomUUID());
+    await post('/shared-bills',admin,{...payload,payments:[...payload.payments,{payer:'manager',amount:1,paidOn}]},422,randomUUID());
+    const key=randomUUID(), bill=await post('/shared-bills',admin,payload,201,key);
+    assert.deepEqual(await post('/shared-bills',admin,payload,201,key),bill);
+    const rows=await request('/shared-bills?month=2025-01'+scoped,{token:admin});
+    assert.equal(rows.rows[0].filteredShare,8000);assert.equal(rows.rows[0].paid,8000);
+    assert.equal((await request('/shared-bills?tenant=someone-else&property='+property.id,{token:admin})).rows.length,0);
+    const after=await request('/leases/'+lease.id+'/ledger?month=2025-01',{token:admin});
+    assert.deepEqual(after.current.awaiting,[]);assert.equal(after.current.supplierCredits,5000);
+    const dep='/leases/'+lease.id+'/deposit';
+    await post(dep,admin,{kind:'increased',amount:500,on:'2025-01-05'},201,randomUUID());
+    const audited=await request('/audit?tenant=Review%20Resident&action=deposit',{token:admin});
+    assert.ok(audited.rows.some(r=>r.details.lease===lease.id));
+    assert.equal((await request('/leases?place=Review%20Court&flat=101&tenant=Review',{token:admin})).rows[0].id,lease.id);
+    const path='/leases/'+lease.id+'/agreements';
+    const png=await (await import('node:fs/promises')).readFile(new URL('../assets/brand-mark.png',import.meta.url));
+    async function upload(mode,until){
+      const resp=await fetch(base+'/api/hk'+path+'/agreement?mode='+mode+'&from=2025-01-01&until='+until+'&days=30',{method:'PUT',headers:{Authorization:'Bearer '+admin,'Content-Type':'image/png'},body:png});
+      assert.equal(resp.status,204);
+    }
+    await upload('update','2025-04-30'); await upload('update','2025-05-31');await upload('replace','2025-06-30');
+    const versions=await request(path,{token:admin});assert.equal(versions.length,2);
+    assert.deepEqual(versions.map(v=>v.valid_until),['2025-06-30','2025-04-30']);
+    const old=path+'/agreement?version='+versions[1].version;
+    await request(old,{token:admin});await request(old,{token:outsider,status:404});await request(old,{token:staff,status:403});
+    const reminders=await request('/properties/'+property.id+'/renewals',{token:admin});assert.equal(reminders.rows[0].expired,true);
+  });
   await t.test('departure choices route only new charges and monthly split revisions remain effective-dated', async () => {
     const property = await post('/properties', admin, {name:'Handover checks',address:''});
     const targets = [];

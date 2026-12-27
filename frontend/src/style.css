@@ -300,3 +300,10 @@ dialog::backdrop { background: #16203378; }
 .filter-actions label { display: flex; align-items: center; gap: 6px; }
 
 .trace-month{width:100%;text-align:left;background:transparent;color:inherit;border:0;border-bottom:1px solid var(--line);cursor:pointer}.trace-month:hover,.trace-month:focus-visible{background:#f3efe8}.trace-month strong{white-space:nowrap}
+
+.occupancy-row { padding: .65rem .35rem; border-bottom: 1px solid var(--rule); }
+.occupancy-row > span:first-child { display: inline-grid; min-width: 40%; gap: .2rem; }
+.occupancy-row small, .occupancy-row > span:last-child, .deposit-totals dt, .rent-history dt { color: var(--ink-soft); }
+.deposit-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: .8rem; padding: .8rem 0; }
+.deposit-totals dd,.rent-history dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rent-history > div { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; padding: .4rem 0; }

@@ -4,7 +4,7 @@ import { HttpError, required } from './errors.js';
 import { billingToday, calculateLedger, indexMonth, isOverdue, labelMonth } from './billing.js';
 import { billingMonth } from './validation.js';
 
-export async function loadLedger(db, user, id, month, { today = billingToday(), includeMonths = false } = {}) {
+export async function loadLedger(db, user, id, month, { today = billingToday(), includeMonths = false, asOf } = {}) {
   const residentLease = user.role === 'resident' ? user.lease_id : null;
   const { due_day: dueDay, payment_instructions: paymentInstructions, ...lease } = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
     l.start_month::text,l.end_month::text,u.floor,u.label,p.name AS property,p.address,o.name AS organization,
@@ -25,9 +25,14 @@ export async function loadLedger(db, user, id, month, { today = billingToday(), 
   const [year, monthNumber] = month.split('-').map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const dueDate = dueDay === null ? null : month + '-' + String(Math.min(dueDay, lastDay)).padStart(2, '0');
+  if(asOf){
+    const data=inputs.get(id);
+    data.deposits=data.deposits.filter(e=>e.occurred_on<=asOf);
+    data.movements=data.movements.filter(e=>!e.received_on || e.received_on<=asOf);
+  }
   const ledger = calculateLedger({lease,...inputs.get(id)}, month);
   const result = {
-    ...ledger,stamp:settlement(ledger.current,today), dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
+    ...ledger,stamp:settlement(ledger.current,today,dueDate), dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
     overdue: isOverdue(ledger.current.balance, dueDate, today),
   };
   if (includeMonths) result.statementMonths = await listStatementMonths(db, user, lease, today);
