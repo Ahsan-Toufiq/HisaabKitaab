@@ -1,7 +1,9 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Walkthrough batch implemented. All 23 automated checks and the local browser walkthrough passed. Migrations 016–017 and the independent December 2026 demo cases are installed on the live database. API 0.6.0 release in progress.
+API 0.6.0, the billing interface, database migrations 016–017 and the walkthrough examples are live. All 23 automated checks passed. Production browser checks exercised monthly entry links, meter carry-forward, supplier settlement, filtered shares, lease search, numeric floors, historical attachments and renewal reminders. The production PDF endpoint passed both populated and empty-header checks.
+
+Start in Tenant ledgers, December 2026, under Sample · Pending Entry Court. Sample · Rida has one pending entry and Sample · Daniyal has three. The two meters have independent rules and a November closing reading of 1,240. To compare seals, open December 2026 for Sample · Amina Noor (Paid) and Sample · Bilal (Partially paid), then November 2026 for Sample · Rida (Closed without pay).
 
 ## December walkthrough batch
 - [x] Optional default payer on utility rule; preview managed amount and allow unpaid, changed or split payer before posting; prevent duplicate credits.

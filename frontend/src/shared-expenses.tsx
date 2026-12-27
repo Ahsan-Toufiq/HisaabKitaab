@@ -92,7 +92,7 @@ export function BillEditor({
         ? source!.month
         : month,
   );
-  const [coverage,setCoverage]=useState(editing ? source?.serviceStart ?? '' : ruleId && source?.month && period>nextMonth(source.month)?nextMonth(source.month):'');
+  const [coverage,setCoverage]=useState(editing ? source?.serviceStart ?? '' : '');
   const gap=source && !fresh && !editing && period>nextMonth(source.month);
   const [quick, setQuick] = useState(!fresh && editor.kind === 'reuse');
   const [occupiedOnly, setOccupiedOnly] = useState(source?.occupiedOnly ?? false);
@@ -150,6 +150,7 @@ export function BillEditor({
           <strong>{money(scaled(total, 2, 'amount'))}</strong>
         </div>
         <h3>Allocation preview</h3>
+        {coverage && coverage!==period && <p>Service period · {monthLabel(coverage)} through {monthLabel(period)}</p>}
         <p>Managed portion · PKR {money(preview.shares.reduce((sum, row) => sum + row.amount, 0))}</p>
         <Shares rows={preview.shares} />
         {mayPay && !editing && <fieldset className="supplier-settlements"><legend>Supplier payments</legend>{payments.map(row=>{
@@ -223,9 +224,10 @@ export function BillEditor({
         <button type="button" className="text-button" onClick={()=>{
           setCoverage(nextMonth(source.month));
           setParts(draftParts(source.parts,true,true));
-        }}>Use last readings for one combined bill</button></div>}
+        }}>Use last readings for one combined bill</button>
+        <button type="button" className="text-button" onClick={()=>setCoverage(period)}>Bill {monthLabel(period)} only</button></div>}
       {(gap || editing && source?.recurring) && <Label title="First month covered" hint="The full supplier amount is posted once, using the billing month’s split.">
-        <input type="month" max={period} value={coverage || period} onChange={e=>setCoverage(e.target.value)}/></Label>}
+        <input type="month" required min={source?.month && !editing?nextMonth(source.month):undefined} max={period} value={gap?coverage:(coverage||period)} onChange={e=>setCoverage(e.target.value)}/></Label>}
       {editor.kind === 'reuse' && (
         <button className="text-button" type="button" onClick={() => setQuick(!quick)}>
           {quick ? 'Change split or opening readings' : 'Return to monthly readings'}
