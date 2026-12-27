@@ -34,7 +34,7 @@ export function Ledgers({ initialLease,openEntry,session, month, setMonth, revis
   const leases=useResource<Page<Lease>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
   function resetPage(){list.change(1);choose(undefined);}
   const [chosen, choose] = useState<string|undefined>(initialLease);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(Boolean(initialLease));
   const active = resident ? session.user.lease_id : chosen ?? leases.data?.rows[0]?.id;
   return <div className={'ledger-layout' + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
     {!resident && <aside className="ledger-index">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BookOpen, Building2, CalendarDays, Check, ClipboardList, LogOut, ReceiptText, Users } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Building2, CalendarDays, Check, ClipboardList, LogOut, ReceiptText, Users } from 'lucide-react';
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/newsreader';
 import './style.css';
@@ -8,11 +8,13 @@ import { api, initials, monthLabel, monthNow, type Session,type BillingTarget } 
 import { AuthScreen } from './auth-screen';
 import { Accounts, AuditLog } from './administration';
 import { Billing } from './billing-screen';
+import { Dashboard } from './dashboard/dashboard';
 import { Ledgers } from './ledger';
 import { Properties } from './properties';
 import { Brand } from './ui';
 
 const tabs = [
+  { id: 'dashboard', label:'Dashboard', icon:LayoutDashboard },
   { id: 'ledger', label: 'Tenant ledgers', icon: BookOpen },
   { id: 'billing', label: 'Billing desk', icon: ReceiptText },
   { id: 'properties', label: 'Properties', icon: Building2 },
@@ -22,7 +24,7 @@ const tabs = [
 
 function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
   const { user, token } = session;
-  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'ledger');
+  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'dashboard');
   const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
   const [revision, setRevision] = useState(0);
@@ -54,27 +56,28 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
       </div>
     </header>
     <main className="workspace-main">
-      <div className="page-heading">
+      {tab !== 'dashboard' && <div className="page-heading">
         <div><p className="eyebrow"><span className="small-rule"/> {platform ? 'Platform' : user.organization}</p>
           <h1>{platform ? 'Workspace directory' : resident ? 'Your rent ledger' : 'Property ledger'}</h1></div>
         {!platform && <label className="month-picker"><CalendarDays size={18} aria-hidden/><span className="sr-only">Billing month</span>
           <input type="month" value={period} min="2000-01" max={resident ? monthNow() : '2099-12'} onChange={event => {
             if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(event.target.value) && (!resident || event.target.value <= monthNow())) setPeriod(event.target.value);
           }}/></label>}
-      </div>
-      {!resident && !platform && <nav className="divider-tabs" aria-label="Workspace navigation">
-        {tabs.filter(item => user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit')).map(item =>
+      </div>}
+      {!platform && <nav className={'divider-tabs'+(tab==='dashboard'?' ins-nav':'')} aria-label="Workspace navigation">
+        {tabs.filter(item => resident ? ['dashboard','ledger'].includes(item.id) : user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit')).map(item =>
           <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => {
             if (item.id === tab) return;
             setDirection(tabs.indexOf(item) > tabs.findIndex(section => section.id === tab) ? 'forward' : 'back');
             setTarget(undefined);setLedgerLease(undefined);changeTab(item.id);
           }}>
-            <item.icon size={17} aria-hidden/>{item.label}
+            <item.icon size={17} aria-hidden/>{resident && item.id==='ledger' ? 'My statements' : item.label}
           </button>)}
       </nav>}
       <div className={'book-shell' + ((resident || platform) ? ' plain' : '')}>
         <div className={'page-turn ' + direction} key={tab}>
-          <div className="turning-leaf" aria-hidden="true"><i/><b/></div>
+          {tab!=='dashboard'&&<div className="turning-leaf" aria-hidden="true"><i/><b/></div>}
+          {tab === 'dashboard' && <Dashboard session={session} revision={revision} openLedger={(id,month)=>{setLedgerLease(id);setPeriod(month);changeTab('ledger')}}/>}
           {tab === 'ledger' && <Ledgers initialLease={ledgerLease} openEntry={e=>{setLedgerLease(e.leaseId);setTarget(e);setPeriod(e.month);changeTab('billing')}} {...props} setMonth={setPeriod}/>}
           {tab === 'billing' && <Billing returnToLedger={()=>{setTarget(undefined);changeTab('ledger')}} initial={target} {...props}/>}
           {tab === 'properties' && <Properties {...props}/>}
@@ -82,7 +85,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           {tab === 'audit' && <AuditLog {...props}/>}
         </div>
       </div>
-      <footer className="workspace-footer"><span>Hisaab Kitaab <span lang="ur" dir="rtl">حساب کتاب</span></span>{!platform && <span>{monthLabel(period)} · PKR</span>}</footer>
+      <footer className="workspace-footer"><span>Hisaab Kitaab <span lang="ur" dir="rtl">حساب کتاب</span></span>{!platform && tab !== 'dashboard' && <span>{monthLabel(period)} · PKR</span>}</footer>
     </main>
     {toast && <div className="toast" role="status"><Check size={17}/>{toast}</div>}
   </div>;

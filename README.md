@@ -88,3 +88,11 @@ npm audit --omit=dev
 ```
 
 The integration suite requires a disposable database named `hisaab_test`, all schema migrations, restricted runtime grants, and an owner-created `public.host_sentinel` table with no grant to the runtime role. The suite creates isolated test workspaces and checks that the runtime role cannot read the sentinel. Do not point it at production.
+
+## Dashboards and annual rent summaries
+
+The Dashboard opens after a landlord, manager or resident signs in. Choose a reporting year and billing months. Staff can also select a property, floor, unit or tenancy. **Monthly statements → Show annual detail** contains the annual-by-floor schedule, including shared charges, supplier reimbursements, signed opening and closing balances, payment methods and settlement status. Select a month in the summary view to open the underlying statement.
+
+**Download Excel** exports the filtered dashboard as an Excel workbook with one worksheet per section. Each section also has a standalone CSV. The print control supports saving a PDF, including the full register across pages. Pending entries flag provisional totals.
+
+The authenticated, read-only `GET /api/hk/dashboard?year=YYYY` reads one consistent ledger snapshot. Residents are scoped to their linked lease. Managers see workspace billing and occupancy, while the deposit register remains available to the landlord and linked resident. Period activity uses the billing month assigned to each entry. Closing exposure keeps credit balances and arrears separate. Historical occupancy evaluates known stays against the current unit inventory. All money is calculated in integer paisa and displayed/exported in PKR.
