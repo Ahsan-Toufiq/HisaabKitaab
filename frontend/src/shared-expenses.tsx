@@ -29,6 +29,16 @@ import {
 import { SplitEditor } from './shared-split-editor';
 import './shared-expenses.css';
 
+const readingDateFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
+
+function ReadingDate({ value }: { value?: string }) {
+  return value
+    ? <time dateTime={value}>{readingDateFormat.format(new Date(value + 'T12:00:00Z'))}</time>
+    : <span>Date not entered</span>;
+}
+
 type Editor = { kind: 'new' } | { kind: 'edit' | 'reuse'; bill: Detail };
 const status = (bill: Bill) =>
   bill.cancelledReason
@@ -514,18 +524,14 @@ export function SharedExpenses({ session, month, revision, refresh, notify }: Sc
                               used - children.reduce((sum, c) => sum + c.closing - c.opening, 0);
                             const parent = part.meters.find((parent) => parent.id === m.parent);
                             return (
-                              <div className="statement-row" key={m.id}>
-                                <span>
-                                  {m.label}
-                                  <small>
-                                    {parent ? 'Sub-meter of ' + parent.label : 'Independent meter'} ·{' '}
-                                    {m.opening / 1000} → {m.closing / 1000}
-                                  </small>
-                                </span>
-                                <span>
-                                  {used / 1000} used
-                                  {children.length > 0 && <small>{residual / 1000} after sub-meters</small>}
-                                </span>
+                              <div className="posted-meter" key={m.id}>
+                                <strong>{m.label}</strong>
+                                <small>{parent ? 'Sub-meter of ' + parent.label : 'Independent meter'}</small>
+                                <dl>
+                                  <div><dt>Opening reading</dt><dd>{m.opening / 1000}<small><ReadingDate value={m.openedOn}/></small></dd></div>
+                                  <div><dt>Closing reading</dt><dd>{m.closing / 1000}<small><ReadingDate value={m.closedOn}/></small></dd></div>
+                                  <div><dt>Units used</dt><dd>{used / 1000}{children.length > 0 && <small>{residual / 1000} after sub-meters</small>}</dd></div>
+                                </dl>
                               </div>
                             );
                           })}

@@ -180,3 +180,9 @@
 .previous-splits summary {font:500 1.24rem var(--serif);cursor:pointer}
 .previous-splits[open] summary {margin-bottom:.6rem}
 .period-filter select {padding:.4rem .55rem;background:var(--white);border:1px solid var(--rule);border-radius:4px;color:var(--ink)}
+
+.posted-meter { padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.posted-meter small { display: block; color: var(--muted); }
+.posted-meter dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .65rem; margin: .65rem 0 0; }
+.posted-meter dt { font-size: .78rem; color: var(--muted); }
+.posted-meter dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

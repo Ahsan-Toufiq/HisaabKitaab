@@ -2,7 +2,7 @@
 
 ## Current State & Next Exact Step
 API 0.5.2 live. All 18 tests passed; production PDFs verified with populated and empty identity fields and billed-only allocations.
-Next review: download a fresh invoice in Tenant ledgers. Optional custom hostname awaits domain selection.
+Next: verify opening and closing dates in Posted supplier bills, then confirm the static release.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only
