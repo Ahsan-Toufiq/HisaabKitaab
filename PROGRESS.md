@@ -1,8 +1,8 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-API 0.5.0 and SPA live. Migrations 014–015, 16 local tests, live desktop/mobile workflows and fixture cleanup verified.
-Next review: Tenant ledgers → December 2026 → Sample · Mira → Download PDF. Optional custom hostname awaits domain selection.
+Invoice header labels now persist when optional details are missing.
+Header regression passed. Next: verify only billed shares appear in the allocation table and deploy 0.5.2.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only

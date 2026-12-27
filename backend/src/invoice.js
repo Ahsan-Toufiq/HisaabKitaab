@@ -118,23 +118,25 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   line(75, brass);
   y = 86;
   const half = width / 2;
-  function block(x, heading, entries) {
+  const displayValue = (value) => value?.trim() || '—';
+  function block(x, heading, name, fields) {
     let top = label(heading, x, y, half - 12) + 3;
-    entries.filter(Boolean).forEach((entry, i) => {
-      top = text(entry, x, top, half - 12, { size: i === 0 ? 12 : 9, color: i === 0 ? ink : muted }) + 1;
-    });
+    top = text(name, x, top, half - 12, { size: 12 }) + 2;
+    const labelWidth = 47;
+    for (const [caption, value] of fields) {
+      label(caption, x, top, labelWidth);
+      top = text(displayValue(value), x + labelWidth, top, half - labelWidth - 12, { size: 9 }) + 1;
+    }
     return top;
   }
-  const tenantEnd = block(left, 'TENANT', [
-    lease.resident,
-    details?.cnic && 'CNIC  ' + details.cnic,
-    details?.phone && 'Phone  ' + details.phone,
+  const tenantEnd = block(left, 'TENANT', lease.resident, [
+    ['CNIC', details?.cnic],
+    ['Phone', details?.phone],
   ]);
-  const propertyEnd = block(left + half, 'PROPERTY', [
-    lease.property,
-    lease.label,
-    lease.floor,
-    lease.address,
+  const propertyEnd = block(left + half, 'PROPERTY', lease.property, [
+    ['Unit', lease.label],
+    ['Floor', lease.floor],
+    ['Address', lease.address],
   ]);
   y = Math.max(tenantEnd, propertyEnd) + 8;
   const balanceTitle = current.balance > 0 ? 'Credit carried forward' : 'Amount due';
@@ -145,7 +147,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     size: 22,
     face: serif,
   });
-  if (dueDate) label('Due ' + dateLabel(dueDate), left + width * 0.45, y + 32, width * 0.25);
+  label('Due date  ' + displayValue(dateLabel(dueDate)), left + width * 0.45, y + 32, width * 0.25);
   if (stamp) {
     const seal = stamp.label === 'Closed without payment' ? 'CLOSED WITHOUT PAY' : stamp.label.toUpperCase();
     const x = right - 139,
@@ -288,15 +290,11 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
           ['Allocation basis', 174],
           ['Your share (PKR)', 103, 'right'],
         ],
-        rows.map(({ meter, cost, fraction, share }) => [
+        rows.filter(({ share }) => share > 0).map(({ meter, cost, fraction, share }) => [
           meter.label,
-          meter.calculationOnly
-            ? 'Rate calculation only'
-            : fraction === '—'
-              ? 'No share'
-              : meter.split === 'percent'
-                ? amount(cost) + ' × ' + fraction
-                : amount(cost) + ' ÷ ' + meter.targets.length + ' shares',
+          meter.split === 'percent'
+            ? amount(cost) + ' × ' + fraction
+            : amount(cost) + ' ÷ ' + meter.targets.length + ' shares',
           amount(share),
         ]),
       );
