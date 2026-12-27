@@ -1,8 +1,8 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-Invoice header labels now persist when optional details are missing.
-Header regression passed. Next: verify only billed shares appear in the allocation table and deploy 0.5.2.
+API 0.5.2 live. All 18 tests passed; production PDFs verified with populated and empty identity fields and billed-only allocations.
+Next review: download a fresh invoice in Tenant ledgers. Optional custom hostname awaits domain selection.
 
 ## Invoice and workflow revisions
 - [x] Tabular PDF, signed totals, seals and deposit activity only
