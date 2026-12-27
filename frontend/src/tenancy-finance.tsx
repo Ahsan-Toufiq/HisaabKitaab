@@ -123,16 +123,14 @@ export function TenancyFinance({
               refresh();
             }}
           >
-            {action === 'deducted' && (
-              <p className="quiet">
-                Use for a cost covered by the deposit. This records the cost here without adding it to rent.
-              </p>
-            )}
-            {action === 'increased' && (
-              <p className="quiet">
-                Enter the additional amount agreed. The increase appears on the bill for its effective month.
-              </p>
-            )}
+            <p className="quiet">{{
+              increased: 'Enter the extra deposit agreed. It is charged on the bill for the effective month.',
+              waived: 'Waive part of the deposit still due. This reduces the agreed deposit and credits the bill.',
+              applied: 'Use deposit money already held to pay the tenant’s bill. Both the held amount and the bill balance go down.',
+              deducted: 'Pay an expense from deposit money already held. Enter the reason, such as a repair. Recording the expense here keeps it off the rent bill.',
+              received: 'Record a separate payment specifically for the outstanding deposit. A payment already entered on the bill is accounted for automatically.',
+              returned: 'Record money you have actually paid back to the tenant. This reduces the cash held as deposit.',
+            }[action]}</p>
             <MoneyField />
             <Label title={action === 'increased' ? 'Effective date' : 'Transaction date'}>
               <input

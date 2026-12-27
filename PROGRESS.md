@@ -1,7 +1,7 @@
 # Hisaab Kitaab progress
 
 ## Current State & Next Exact Step
-API 0.6.0, the billing interface, database migrations 016–017 and the walkthrough examples are live. All 23 automated checks passed. Production browser checks exercised monthly entry links, meter carry-forward, supplier settlement, filtered shares, lease search, numeric floors, historical attachments and renewal reminders. The production PDF endpoint passed both populated and empty-header checks.
+API 0.6.1 adds a unit-scoped former-tenant history and the workspace’s available activity years. No schema migration is required. Open Properties → Sample · Renewal Walkthrough Court to see Sara Malik’s upcoming expiry in Unit A and Hamza Ali’s expired agreement in Unit B. Under Occupancy history, select A to see Zain Ahmed followed by Inaya Khan. All 24 automated checks passed, and a browser check exercised the reminders, history and year picker.
 
 Start in Tenant ledgers, December 2026, under Sample · Pending Entry Court. Sample · Rida has one pending entry and Sample · Daniyal has three. The two meters have independent rules and a November closing reading of 1,240. To compare seals, open December 2026 for Sample · Amina Noor (Paid) and Sample · Bilal (Partially paid), then November 2026 for Sample · Rida (Closed without pay).
 

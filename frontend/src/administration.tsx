@@ -138,14 +138,30 @@ function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
 export function AuditLog({ session, revision, refresh }: ScreenProps) {
   const list = useList();
   const [fields,setFields]=useState({tenant:'',action:'',month:'',year:''});
-  const query=new URLSearchParams(Object.entries(fields).filter(([k,v])=>v && (k!=='year'||/^20\d\d$/.test(v))));
+  const query=new URLSearchParams(Object.entries(fields).filter(([,v])=>v));
   const [documents,setDocuments]=useState(false);
   const result = useResource<Page<Audit>>('/audit?' + list.params + '&show='+(documents?'documents':'all')+'&'+query, session.token, revision);
+  const years = useResource<number[]>('/audit/years', session.token, revision);
+  function update(field:keyof typeof fields, input:string) {
+    setFields(previous=>({...previous,[field]:input}));
+    list.change(1);
+  }
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">Workspace administration</p><h2>Activity log</h2>
       <p>Review who changed the ledger and when.</p></div></div>
     <div className="button-row"><SearchField value={list.search} change={list.setSearch} placeholder="Find an action, tenant, unit or month"/><label className="check"><input type="checkbox" checked={documents} onChange={e=>{setDocuments(e.target.checked);list.change(1);}}/> Issued documents only</label></div>
-    <details className="ledger-filters"><summary>Filter activity</summary><div className="filter-fields">{(['tenant','action','month','year'] as const).map(k=><Label key={k} title={{tenant:'Tenant name',action:'Action',month:'Calendar month',year:'Calendar year'}[k]}>{k==='month'?<select value={fields.month} onChange={e=>{setFields({...fields,month:e.target.value});list.change(1)}}><option value="">All months</option>{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Date(2020,i,1).toLocaleString('en',{month:'long'})}</option>)}</select>:<input maxLength={k==='year'?4:120} placeholder={k==='action'?'e.g. deposit':undefined} value={fields[k]} onChange={e=>{setFields({...fields,[k]:e.target.value});list.change(1)}}/>}</Label>)}</div></details>
+    <details className="ledger-filters"><summary>Filter activity</summary>
+      <div className="filter-fields">
+        <Label title="Tenant name"><input maxLength={120} value={fields.tenant} onChange={e=>update('tenant',e.target.value)}/></Label>
+        <Label title="Action"><input maxLength={120} placeholder="e.g. deposit" value={fields.action} onChange={e=>update('action',e.target.value)}/></Label>
+        <Label title="Calendar month"><select value={fields.month} onChange={e=>update('month',e.target.value)}>
+          <option value="">All months</option>{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Date(2020,i,1).toLocaleString('en',{month:'long'})}</option>)}
+        </select></Label>
+        <Label title="Calendar year"><select value={fields.year} onChange={e=>update('year',e.target.value)}>
+          <option value="">All years</option>{years.data?.map(year=><option key={year} value={year}>{year}</option>)}
+        </select></Label><Feedback error={years.error}/>
+      </div>
+    </details>
     <Feedback {...result} retry={refresh}/>
     {result.data?.rows.length === 0 && <Empty title="No matching activity"/>}
     <div className="data-list">

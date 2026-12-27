@@ -336,14 +336,26 @@ export function registerWorkspace(router, pool) {
   router.get('/properties/:id/occupancies', async (req,res) => {
     requireAccess(req.user,'read');
     const {page,q}=paging.parse(req.query);
+    const unit = uuid.optional().parse(req.query.unit);
+    const scope = z.enum(['all','former']).default('all').parse(req.query.scope);
+    const endOfStay = "coalesce(l.move_out,(l.end_month+interval '1 month - 1 day')::date)";
     const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,l.start_month::text,l.end_month::text,CASE WHEN $5 THEN l.phone END AS phone,CASE WHEN $5 THEN l.cnic END AS cnic,(SELECT json_agg(json_build_object('month',effective_month::text,'amount',amount) ORDER BY effective_month) FROM hisaab_kitaab.rent_terms t WHERE t.org_id=l.org_id AND t.lease_id=l.id) AS terms,
         coalesce(l.move_in::text,to_char(l.start_month,'YYYY-MM')) AS arrival,
         coalesce(l.move_out::text,to_char(l.end_month,'YYYY-MM')) AS departure
       FROM hisaab_kitaab.leases l JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id
-      WHERE l.org_id=$1 AND l.property_id=$2 AND strpos(lower(l.resident||' '||u.label),lower($3))>0
-      ORDER BY coalesce(l.move_in,l.start_month) DESC,u.label,l.id LIMIT 26 OFFSET $4`,
-      [req.user.org_id,uuid.parse(req.params.id),q,(page-1)*25,req.user.role==='admin']);
+      WHERE l.org_id=$1 AND l.property_id=$2 AND ($6::uuid IS NULL OR l.unit_id=$6)
+        AND ($7='all' OR ${endOfStay}<$8::date)
+        AND strpos(lower(l.resident||' '||u.label),lower($3))>0
+      ORDER BY CASE WHEN $7='former' THEN ${endOfStay} END DESC,coalesce(l.move_in,l.start_month) DESC,u.label,l.id LIMIT 26 OFFSET $4`,
+      [req.user.org_id,uuid.parse(req.params.id),q,(page-1)*25,req.user.role==='admin',unit,scope,billingToday()]);
     res.json({rows:result.rows.slice(0,25), more:result.rowCount>25});
+  });
+
+  router.get('/audit/years', async (req, res) => {
+    requireAccess(req.user, 'admin');
+    const {rows}=await pool.query(`SELECT DISTINCT extract(year FROM created_at AT TIME ZONE 'Asia/Karachi')::int AS year
+      FROM hisaab_kitaab.audit_events WHERE org_id=$1 ORDER BY year DESC`,[req.user.org_id]);
+    res.json(rows.map(row=>row.year));
   });
 
   router.get('/audit', async (req, res) => {

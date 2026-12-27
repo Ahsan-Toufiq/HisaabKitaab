@@ -451,6 +451,25 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     await request(old,{token:admin});await request(old,{token:outsider,status:404});await request(old,{token:staff,status:403});
     const reminders=await request('/properties/'+property.id+'/renewals',{token:admin});assert.equal(reminders.rows[0].expired,true);
   });
+  await t.test('former occupancy is scoped to a unit and ordered by departure; audit years are workspace-scoped',async()=>{
+    const prop=await post('/properties',admin,{name:'History test court',address:''});
+    const a=await post('/properties/'+prop.id+'/units',admin,{label:'A'});
+    const b=await post('/properties/'+prop.id+'/units',admin,{label:'B'});
+    const stay=(unit,resident,start,extras={})=>post('/leases',admin,{propertyId:prop.id,unitId:unit.id,resident,start,amount:10000,...extras});
+    await stay(a,'Earlier tenant','2020-01',{end:'2020-06'});
+    await stay(a,'Later tenant','2020-07',{end:'2020-12',moveOut:'2021-01-05'});
+    await stay(a,'Current tenant','2021-02');
+    await stay(b,'Other former tenant','2019-01',{end:'2020-04'});
+    const history='/properties/'+prop.id+'/occupancies?scope=former&unit='+a.id;
+    assert.deepEqual((await request(history,{token:admin})).rows.map(r=>r.resident),['Later tenant','Earlier tenant']);
+    assert.deepEqual((await request(history,{token:outsider})).rows,[]);
+    const current=(await pool.query("SELECT extract(year FROM now() AT TIME ZONE 'Asia/Karachi')::int AS year")).rows[0].year;
+    await pool.query("INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details,created_at) SELECT org_id,id,'test.historical','{}','2002-12-31 20:00:00+00' FROM hisaab_kitaab.users WHERE login=$1",[adminLogin]);
+    assert.deepEqual(await request('/audit/years',{token:admin}),[current,2003]);
+    assert.ok(!(await request('/audit/years',{token:outsider})).includes(2003));
+    await request('/audit/years',{token:staff,status:403});
+  });
+
   await t.test('departure choices route only new charges and monthly split revisions remain effective-dated', async () => {
     const property = await post('/properties', admin, {name:'Handover checks',address:''});
     const targets = [];

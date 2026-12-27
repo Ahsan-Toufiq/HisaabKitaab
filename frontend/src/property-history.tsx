@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IdentityFiles, TenancyFinance } from './tenancy-finance';
-import { money, useResource, type Page } from './api';
+import { money, useResource, type Page, type Unit } from './api';
 import { Feedback, PagedFooter, SearchField, useList } from './ui';
 
 type Stay = {
@@ -27,9 +27,18 @@ export function PropertyHistory({
   revision: number;
 }) {
   const [open, setOpen] = useState(false);
+  const unitList = useList();
+  const units = useResource<Page<Unit>>(
+    open ? '/properties/' + id + '/units?' + unitList.params : null,
+    token,
+    revision,
+  );
+  const [selectedUnit, setSelectedUnit] = useState<Unit>();
   const list = useList();
   const result = useResource<Page<Stay>>(
-    open ? '/properties/' + id + '/occupancies?' + list.params : null,
+    open && selectedUnit
+      ? '/properties/' + id + '/occupancies?scope=former&unit=' + selectedUnit.id + '&' + list.params
+      : null,
     token,
     revision,
   );
@@ -45,43 +54,79 @@ export function PropertyHistory({
         </p>
       ))}
       <PagedFooter list={alerts} data={renewals.data} />
-      <details className="balance-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <details
+        className="balance-history"
+        onToggle={(e) => {
+          if (e.target === e.currentTarget) setOpen(e.currentTarget.open);
+        }}
+      >
         <summary>Occupancy history</summary>
-        <SearchField value={list.search} change={list.setSearch} placeholder="Find a tenant or unit" />
-        <Feedback {...result} />
-        {result.data?.rows.map((stay) => (
-          <details className="balance-history" key={stay.id}>
-            <summary className="occupancy-row">
-              <span>
-                <strong>{stay.resident}</strong>
-                <small>{stay.unit}</small>
-              </span>
-              <span>
-                {stay.arrival} — {stay.departure || 'Ongoing'}
-              </span>
-            </summary>
-            <dl className="rent-history">
-              {stay.terms?.map((t) => (
-                <div key={t.month}>
-                  <dt>Rent from {t.month.slice(0, 7)}</dt>
-                  <dd>PKR {money(t.amount)}</dd>
-                </div>
-              ))}
-            </dl>
-            {admin && (
-              <>
-                <p>
-                  Phone {stay.phone || '—'} · CNIC {stay.cnic || '—'}
-                </p>
-                <IdentityFiles {...{ id: stay.id, token, revision, refresh }} />
-                <IdentityFiles agreement {...{ id: stay.id, token, revision, refresh }} />
-                <TenancyFinance readOnly {...{ id: stay.id, token, revision, refresh }} />
-              </>
+        <SearchField
+          value={unitList.search}
+          change={unitList.setSearch}
+          placeholder="Find a unit in occupancy history"
+        />
+        <Feedback {...units} />
+        <div className="unit-tabs" role="group" aria-label="History by unit">
+          {units.data?.rows.map((unit) => (
+            <button
+              key={unit.id}
+              type="button"
+              className="button small"
+              aria-expanded={selectedUnit?.id === unit.id}
+              aria-pressed={selectedUnit?.id === unit.id}
+              onClick={() => {
+                setSelectedUnit(selectedUnit?.id === unit.id ? undefined : unit);
+                list.change(1);
+              }}
+            >
+              {unit.label}
+            </button>
+          ))}
+        </div>
+        {units.data && !units.data.rows.length && <p className="quiet">No matching units.</p>}
+        <PagedFooter list={unitList} data={units.data} />
+        {selectedUnit && (
+          <section key={selectedUnit.id} aria-label="Former tenants">
+            <h4>{selectedUnit.label} · Previous tenants</h4>
+            <Feedback {...result} />
+            {result.data?.rows.map((stay) => (
+              <details className="balance-history" key={stay.id}>
+                <summary className="occupancy-row">
+                  <span>
+                    <strong>{stay.resident}</strong>
+                    <small>{stay.unit}</small>
+                  </span>
+                  <span>
+                    {stay.arrival} — {stay.departure || 'Ongoing'}
+                  </span>
+                </summary>
+                <dl className="rent-history">
+                  {stay.terms?.map((t) => (
+                    <div key={t.month}>
+                      <dt>Rent from {t.month.slice(0, 7)}</dt>
+                      <dd>PKR {money(t.amount)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {admin && (
+                  <>
+                    <p>
+                      Phone {stay.phone || '—'} · CNIC {stay.cnic || '—'}
+                    </p>
+                    <IdentityFiles {...{ id: stay.id, token, revision, refresh }} />
+                    <IdentityFiles agreement {...{ id: stay.id, token, revision, refresh }} />
+                    <TenancyFinance readOnly {...{ id: stay.id, token, revision, refresh }} />
+                  </>
+                )}
+              </details>
+            ))}
+            {result.data && !result.data.rows.length && (
+              <p className="quiet">No previous tenants for this unit.</p>
             )}
-          </details>
-        ))}
-        {result.data && !result.data.rows.length && <p className="quiet">No matching tenancies.</p>}
-        <PagedFooter list={list} data={result.data} />
+            <PagedFooter list={list} data={result.data} />
+          </section>
+        )}
       </details>
     </>
   );
