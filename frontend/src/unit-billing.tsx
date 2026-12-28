@@ -11,7 +11,15 @@ export function UnitInvoice({unitId,month,session,revision,refresh}:Props){
   const lease=useResource<{id:string;resident:string}|null>(period?'/units/'+unitId+'/bill-lease?month='+period:null,session.token,revision);
   const path=lease.data?'/leases/'+lease.data.id:null;
   const ledger=useResource<Ledger>(path?path+'/ledger?month='+period:null,session.token,revision);
-  return <section className="line-section"><h3>Monthly rent invoice</h3>
+  const current=ledger.data?.current;
+  return <section className="line-section"><h3>Monthly rent invoice <span>PKR</span></h3>
+    {current && <dl className="unit-invoice-summary" aria-label={'Invoice summary for '+monthLabel(period)}>
+      <div><dt>{current.opening<0?'Opening due':current.opening>0?'Opening credit':'Opening balance'}</dt><dd>{money(Math.abs(current.opening))}</dd></div>
+      <div><dt>New charges</dt><dd>{money(current.charges)}</dd></div>
+      <div><dt>Payments received</dt><dd>{money(current.paid)}</dd></div>
+      <div><dt>{current.balance>0?'Credit balance':'Amount due'}</dt><dd>{money(Math.abs(current.balance))}</dd></div>
+    </dl>}
+    {current && current.supplierCredits>0 && <small className="unit-invoice-credit">Supplier payment credited · PKR {money(current.supplierCredits)}</small>}
     <Label title="Invoice month"><input type="month" value={period} onChange={e=>setPeriod(e.target.value)}/></Label>
     <Feedback {...lease}/><Feedback {...ledger}/>
     {lease.data===null && <p className="quiet">No lease was billed for this unit that month.</p>}

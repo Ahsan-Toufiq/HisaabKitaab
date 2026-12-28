@@ -112,6 +112,11 @@ h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .summary-grid strong { font: 500 clamp(17px, 2.2vw, 33px) / 1 var(--serif); color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .summary-grid .balance { background: #e9edf4; }
 .statement-actions { margin: 16px 0; }
+.unit-invoice-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem 1rem; margin: .6rem 0; }
+.unit-invoice-summary dt, .unit-invoice-credit { font-size: .73rem; color: var(--ink-soft); }
+.unit-invoice-summary dd { margin: .12rem 0 0; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.unit-invoice-summary > div:last-child dd { color: var(--ink); }
+.unit-invoice-credit { display: block; margin-bottom: .5rem; }
 .line-section { margin-top: 23px; }
 .line-section h3 { display: flex; align-items: center; gap: 7px; font: 780 .8rem/1.5 "Manrope Variable", sans-serif; border-bottom: 1px solid #d8d3c8; padding-bottom: 8px; }
 .line-section h3 span { margin-left: auto; font-size: .66rem; color: var(--ink-soft); }
