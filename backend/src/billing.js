@@ -39,17 +39,17 @@ function forMonth(rows) {
   return grouped;
 }
 
-export function calculateLedger({ lease, terms, rules, entries, expenses, movements,pending=[],deposits=[],initial_deposit=0 }, through) {
+export function calculateLedger({ lease, terms, rules, entries, expenses, movements,pending=[],deposits=[],initial_deposit=0,opening_deposit_held=0,opening_balance=0 }, through) {
   const entriesByPeriod = new Map(entries.map(row => [row.rule_id + row.month.slice(0, 7), row]));
   const pendingMonths=forMonth(pending);
   const expenseMonths = forMonth(expenses);
   const movementMonths = forMonth(movements);
-  const depositState={held:0,unfunded:0};
+  const depositState={held:Number(opening_deposit_held),unfunded:0};
   const depositMonths=forMonth(deposits);
   const start = indexMonth(lease.start_month);
   const end = indexMonth(through);
   let termIndex = -1;
-  let balance = 0;
+  let balance = Number(opening_balance);
   let earlierMissing = 0;
   const history = [];
 
@@ -82,7 +82,7 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     }
 
     const activity = (movementMonths.get(month) ?? []).map(row => ({ ...row, amount: Number(row.amount) }));
-    const posted=depositMonth(depositState,month,opening,items.reduce((s,i)=>s+i.amount,0),activity,depositMonths.get(month)??[],index===start?Number(initial_deposit):0);
+    const posted=depositMonth(depositState,month,opening,items.reduce((s,i)=>s+i.amount,0),activity,depositMonths.get(month)??[],index===start?Number(initial_deposit)-Number(opening_deposit_held):0);
     items.push(...posted.items);
     activity.push(...posted.activity);
     const charges = items.reduce((sum, item) => sum + item.amount, 0);

@@ -23,6 +23,7 @@ export function TenancyFinance({
     events: { kind: string; amount: string; occurred_on: string; note: string }[];
   }>(open ? '/leases/' + id + '/deposit' : null, token, revision);
   const eventLabels: Record<string, string> = {
+    opening: 'Deposit held at first billing date',
     received: 'Deposit received',
     funded: 'From bill payment',
     increased: 'Agreed increase',

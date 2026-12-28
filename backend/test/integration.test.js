@@ -119,6 +119,9 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await request('/dashboard?year=twenty', {token:staff,status:422});
   await request('/dashboard?year=2099', {token:aliceToken,status:422});
   const reportPath='/dashboard?year=2025';
+  await request('/owner-history',{token:aliceToken,status:403});
+  await request('/owner-history',{token:staff,status:403});
+  assert.deepEqual((await request('/owner-history',{token:outsider})).rows,[]);
   const privateReport=await request(reportPath,{token:aliceToken});
   assert.deepEqual(privateReport.leases.map(l=>l.id),[alice.id]);
   assert.deepEqual(privateReport.units.map(u=>u.id),[a.id]);

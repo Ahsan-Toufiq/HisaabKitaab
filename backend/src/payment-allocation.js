@@ -18,6 +18,9 @@ export function applyReceiptHistory(history) {
     if (amount) applications.push({month:null, amount});
     return applications;
   }
+  const opening=history[0]?.opening??0;
+  if(opening<0) due.push({month:history[0].month,remaining:-opening});
+  else advance=opening;
   for (const row of history) {
     const debit = Math.max(0,row.charges) + Math.max(0,-row.adjustments);
     const prepaid = Math.min(debit,advance);

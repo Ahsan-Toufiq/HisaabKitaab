@@ -19,7 +19,7 @@ export function registerTenantAssets(router, pool, mutation) {
       async (db) => {
         const lease = required(
           await db.query(
-            'SELECT start_month::text,deposit_agreed AS agreed FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2',
+            'SELECT start_month::text,deposit_agreed AS agreed,opening_deposit_held FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2',
             params,
           ),
         );
@@ -49,6 +49,7 @@ export function registerTenantAssets(router, pool, mutation) {
           initial: lease.agreed,
           increases,
           events: [
+            ...(Number(lease.opening_deposit_held)>0?[{kind:'opening',amount:Number(lease.opening_deposit_held),occurred_on:lease.start_month,note:'Held before the first imported bill'}]:[]),
             ...events.rows.filter((e) => !['increased', 'waived'].includes(e.kind)),
             ...allocated,
           ].sort((a, b) => a.occurred_on.localeCompare(b.occurred_on)),
