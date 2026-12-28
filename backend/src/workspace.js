@@ -362,16 +362,6 @@ export function registerWorkspace(router, pool) {
     res.json({rows:result.rows.slice(0,25), more:result.rowCount>25});
   });
 
-  router.get('/owner-history',async(req,res)=>{
-    requireAccess(req.user,'admin');
-    const {page}=paging.parse(req.query);
-    const filter=month.optional().parse(req.query.month);
-    const {rows}=await pool.query(`SELECT source_row,month::text,expense,expense_note,consumption,consumption_note,bank_deposit,note
-      FROM hisaab_kitaab.owner_history WHERE org_id=$1 AND ($2::date IS NULL OR month=$2)
-      ORDER BY month DESC,source_row LIMIT 26 OFFSET $3`,[req.user.org_id,filter?billingMonth(filter):null,(page-1)*25]);
-    res.json({rows:rows.slice(0,25),more:rows.length>25});
-  });
-
   router.get('/audit/years', async (req, res) => {
     requireAccess(req.user, 'admin');
     const {rows}=await pool.query(`SELECT DISTINCT extract(year FROM created_at AT TIME ZONE 'Asia/Karachi')::int AS year

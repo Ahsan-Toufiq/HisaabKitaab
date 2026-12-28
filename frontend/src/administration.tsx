@@ -1,4 +1,3 @@
-import {OwnerHistory} from './owner-history';
 import { useState } from 'react';
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
 import { save, useResource, type Ability, type Audit, type Invitation, type Lease, type Organization, type Page, type Staff } from './api';
@@ -150,7 +149,6 @@ export function AuditLog({ session, revision, refresh }: ScreenProps) {
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">Workspace administration</p><h2>Activity log</h2>
       <p>Review who changed the ledger and when.</p></div></div>
-    <OwnerHistory token={session.token}/>
     <div className="button-row"><SearchField value={list.search} change={list.setSearch} placeholder="Find an action, tenant, unit or month"/><label className="check"><input type="checkbox" checked={documents} onChange={e=>{setDocuments(e.target.checked);list.change(1);}}/> Issued documents only</label></div>
     <details className="ledger-filters"><summary>Filter activity</summary>
       <div className="filter-fields">
