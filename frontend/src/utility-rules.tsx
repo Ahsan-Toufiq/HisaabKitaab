@@ -19,20 +19,14 @@ export function UtilityRules({
   revision,
   refresh,
   notify,
-  afterPost,
-  clearJump,
-  initialSeries,
   scope,
   view,
 }: {
-  afterPost?: () => void;
-  clearJump: () => void;
-  initialSeries?: string;
   scope?: string;
   view: 'rules' | 'variable';
 } & ScreenProps) {
   const [page, setPage] = useState(1),
-    [id, select] = useState(initialSeries ?? ''),
+    [id, select] = useState(''),
     [stop, end] = useState<Rule>();
   useEffect(()=>setPage(1),[scope]);
   const token = session.token;
@@ -47,7 +41,7 @@ export function UtilityRules({
     token,
     revision,
   );
-  const [series, setSeries] = useState(initialSeries ?? '');
+  const [series, setSeries] = useState('');
   const [modify, setModify] = useState(false);
   const source = useResource<Detail>(
     id ? '/utility-templates/' + series + '?month=' + month : null,
@@ -55,13 +49,11 @@ export function UtilityRules({
     revision,
   );
   const done = () => {
-    clearJump();
     select('');
     setModify(false);
     end(undefined);
     refresh();
     notify(view === 'variable' ? 'Monthly utility posted.' : 'Utility schedule updated.');
-    if (view === 'variable' && initialSeries) afterPost?.();
   };
   return (
     <section className="line-section">
@@ -113,7 +105,6 @@ export function UtilityRules({
         <Dialog
           title={modify ? 'Edit monthly split' : 'Monthly utility entry'}
           close={() => {
-            clearJump();
             select('');
           }}
         >

@@ -1,9 +1,10 @@
+import {UnitInvoice,UnitRent} from './unit-billing';
 import { FloorField, DepartureFields } from './lease-fields';
 import { PropertyHistory } from './property-history';
 import { IdentityFiles,TenancyFinance } from './tenancy-finance';
 import { useState } from 'react';
 import { Building2, ChevronRight, DoorOpen, Plus } from 'lucide-react';
-import { identityFile, money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
+import { can,identityFile, money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, SearchField, useList, value } from './ui';
 
 export type ScreenProps = {
@@ -122,6 +123,8 @@ function UnitDetails({ unit, property, editUnit, month, session, revision, refre
     <h3>Unit {unit.label}{unit.floor && " · "+unit.floor}</h3>
     {admin && <div className="button-row"><button className="button small" onClick={editUnit}>Edit unit</button>
       <button className="button small" onClick={() => setEdit('new')}><Plus size={15}/> Move tenant in</button></div>}
+    <UnitRent {...{unitId:unit.id,month,session,revision,refresh}}/>
+    {can(session.user,'invoices') && <UnitInvoice key={unit.id+month} {...{unitId:unit.id,month,session,revision,refresh}}/>}
     <Feedback {...leases} retry={refresh}/>
     {uploadIssue && <p role="alert">{uploadIssue}</p>}
     {leases.data?.rows.length === 0 && <p className="quiet">No lease recorded for this unit.</p>}
@@ -143,7 +146,7 @@ function UnitDetails({ unit, property, editUnit, month, session, revision, refre
     {edit && <Dialog title={(existing ? 'Edit lease' : 'Add lease') + ' · ' + unit.label} close={() => setEdit(undefined)}>
       <EditForm submit={async form => {
         const body = { resident: value(form, 'resident'), start: value(form, 'start'), end: value(form, 'end') || undefined,
-          moveIn:value(form,'moveIn') || null,moveOut:value(form,'moveOut') || null,depositAgreed:amount(form,'deposit'),cnic: value(form, 'cnic'), phone: value(form, 'phone'), amount: amount(form) };
+          moveIn:value(form,'moveIn') || null,moveOut:value(form,'moveOut') || null,depositAgreed:amount(form,'deposit'),cnic: value(form, 'cnic'), phone: value(form, 'phone') };
         if (existing) await save('/leases/' + existing.id + '/details', session.token, 'PUT', body);
         else {
           const file = form.get('identity');
@@ -171,8 +174,6 @@ function UnitDetails({ unit, property, editUnit, month, session, revision, refre
         <div className="field-pair"><Label title="Move-in date"><input type="date" name="moveIn" defaultValue={existing?.move_in??''}/></Label>
           <Label title="Move-out date (optional)"><input type="date" name="moveOut" defaultValue={existing?.move_out??''}/></Label></div>
         {existing ? <input type="hidden" name="deposit" value={Number(existing.deposit_agreed)/100}/> : <MoneyField field="deposit" title="Initial agreed deposit (PKR)" initial="0"/>}
-        <MoneyField title="Initial monthly rent (PKR)" initial={existing ? (existing.terms[0].amount / 100).toFixed(2) : undefined}/>
-        {existing && <p className="quiet">Changing the initial rent recalculates bills from the first month. For a later increase, use Schedule rent in the tenant ledger.</p>}
       </EditForm>
     </Dialog>}
   </section>;

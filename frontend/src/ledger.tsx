@@ -1,4 +1,4 @@
-import type {BillingTarget} from './api';
+import {PendingEntries} from './pending-entry';
 import {openingBalanceSources} from './balance-trace';
 import {DepartureFields} from './lease-fields';
 import { TenancyFinance } from './tenancy-finance';
@@ -14,13 +14,13 @@ const statuses = {
   draft: 'Pending entries', credit: 'In credit', settled: 'Paid', partial: 'Partial payment', carried: 'Carried forward', due: 'Payment due',
 };
 
-type Action = 'payment' | 'expenses' | 'adjustment' | 'rent' | 'end' | 'note';
+type Action = 'payment' | 'expenses' | 'adjustment' | 'end' | 'note';
 const actionTitle: Record<Action, string> = {
-  note: 'Statement note', payment: 'Record payment', expenses: 'Additional charges and refunds', adjustment: 'Adjust balance', rent: 'Schedule rent change', end: 'Move tenant out',
+  note: 'Statement note', payment: 'Record payment', expenses: 'Additional charges and refunds', adjustment: 'Adjust balance', end: 'Move tenant out',
 };
 
-export function Ledgers({ initialLease,openEntry,session, month, setMonth, revision, refresh, notify }: {
-  initialLease?:string;openEntry:(target:BillingTarget)=>void;session: Session; month: string; setMonth: (period: string) => void; revision: number;
+export function Ledgers({ initialLease,session, month, setMonth, revision, refresh, notify }: {
+  initialLease?:string;session: Session; month: string; setMonth: (period: string) => void; revision: number;
   refresh: () => void; notify: (message: string) => void;
 }) {
   const resident = session.user.role === 'resident';
@@ -60,15 +60,15 @@ export function Ledgers({ initialLease,openEntry,session, month, setMonth, revis
     </aside>}
     <section className="statement-page" aria-label="Tenant statement">
       {!resident && <div className="mobile-back"><BackButton click={() => setMobileOpen(false)} label="Tenant index"/></div>}
-      {active ? <StatementPage openEntry={openEntry} key={active} session={session} id={active} month={month} setMonth={setMonth}
+      {active ? <StatementPage key={active} session={session} id={active} month={month} setMonth={setMonth}
         revision={revision} refresh={refresh} notify={notify}/>
         : !leases.loading && <Empty title="Select a tenant ledger">Statements and payment activity appear here.</Empty>}
     </section>
   </div>;
 }
 
-function StatementPage({ openEntry,session, id, month, setMonth, revision, refresh, notify }: {
-  openEntry:(target:BillingTarget)=>void;session: Session; id: string; month: string; setMonth: (value: string) => void;
+function StatementPage({ session, id, month, setMonth, revision, refresh, notify }: {
+  session: Session; id: string; month: string; setMonth: (value: string) => void;
   revision: number; refresh: () => void; notify: (message: string) => void;
 }) {
   const result = useResource<Ledger>('/leases/' + id + '/ledger?month=' + encodeURIComponent(month), session.token, revision);
@@ -113,14 +113,9 @@ function StatementPage({ openEntry,session, id, month, setMonth, revision, refre
       {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Charge or refund</button>}
       {showPdf && <PdfDownload key={id + month + revision} path={'/leases/' + id + '/invoice?month=' + month} token={session.token}
-        filename={'hisaab-kitaab-' + month + '.pdf'} label="Download PDF" issue/>}
+        filename={'rent-invoice-' + month + '.pdf'} label="Download PDF" issue/>}
     </div>
-    {pending && <div className="notice">
-      <div>The PDF shows recorded entries and marks these totals as provisional.</div>
-      {current.missing.length>0 && <ul>{current.awaiting?.length?current.awaiting.map(e=><li key={e.kind+e.id}>{can(user,'billing') && user.role!=='resident'?<button className="text-button" onClick={()=>openEntry({...e,property:lease.property,propertyId:lease.property_id,leaseId:id})}>Awaiting {e.title} ↗</button>:'Awaiting '+e.title}</li>):current.missing.map((t,i)=><li key={i}>Awaiting {t}</li>)}</ul>}
-      {current.earlierMissing > 0 && <div>{current.earlierMissing} outstanding {current.earlierMissing === 1 ? 'entry affects' : 'entries affect'} the opening balance.</div>}
-      {Boolean(current.earlierMissing) && <details><summary>Months with missing entries</summary>{result.data.pendingMonths?.filter(p=>p.month<month).map(p=><div key={p.month}><button className="text-button" onClick={()=>setMonth(p.month)}>{monthLabel(p.month)}</button><ul>{p.awaiting?.map(e=><li key={e.kind+e.id}>{can(user,'billing') && user.role!=='resident'?<button className="text-button" onClick={()=>openEntry({...e,property:lease.property,propertyId:lease.property_id,leaseId:id})}>{e.title} ↗</button>:e.title}</li>)}</ul></div>)}</details>}
-    </div>}
+    <PendingEntries ledger={result.data} session={session} done={refresh}/>
     <div className="line-section">
       <h3><ReceiptText size={17}/> Itemized charges <span>PKR</span></h3>
       {current.items.length ? current.items.map((line, index) => <div className="statement-row" key={index}>
@@ -131,7 +126,7 @@ function StatementPage({ openEntry,session, id, month, setMonth, revision, refre
       <h3>Payments and adjustments <span>PKR</span></h3>
       {current.activity.length > 0 ? current.activity.map((row, index) => <div className="statement-row" key={index}>
         <span>{row.kind==='deposit_credit'?'Held deposit applied':row.kind==='deposit_payment'?'Deposit received':row.kind === 'payment' ? 'Payment received' : row.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment'}
-          <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
+          <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small>{row.applications?.some(a=>a.month!==month) && row.applications.map(a=><small key={a.month??'advance'}>{a.month?monthLabel(a.month):'Advance credit'} · PKR {money(a.amount)}</small>)}</span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
     </div>
     {paymentInstructions && <section className="line-section">
@@ -146,7 +141,6 @@ function StatementPage({ openEntry,session, id, month, setMonth, revision, refre
     {user.role === 'admin' && <details className="lease-options">
       <summary>Lease settings</summary>
       <div className="button-row">
-        <button className="button" onClick={() => setAction('rent')} disabled={!activeLease}>Schedule rent</button>
         <button className="button" onClick={() => setAction('adjustment')}>Adjust balance</button>
         <button className="button" onClick={() => setAction('end')}>Move tenant out</button>
       </div>
@@ -163,8 +157,6 @@ function StatementPage({ openEntry,session, id, month, setMonth, revision, refre
           await save(path + '/payment', session.token, 'POST', { month, amount: amount(form), receivedOn: value(form, 'received'), method:value(form,'method'), note: value(form, 'note') }, key);
         } else if (action === 'adjustment') {
           await save(path + '/adjustment', session.token, 'POST', { month, amount: amount(form)*(value(form,'effect')==='increase'?-1:1), note: value(form, 'note') }, key);
-        } else if (action === 'rent') {
-          await save(path + '/rent', session.token, 'POST', { month: value(form, 'effective'), amount: amount(form) });
         } else {
           await save(path, session.token, 'PATCH', { end: value(form, 'end'),moveOut:value(form,'moveOut'),utilities:value(form,'utilities') });
         }
@@ -184,9 +176,6 @@ function StatementPage({ openEntry,session, id, month, setMonth, revision, refre
           <button type="button" className="text-button" disabled={count >= 30} onClick={() => setCount(count + 1)}><Plus size={15}/> Add another charge</button>
         </> : <>
           {(action === 'payment' || action === 'adjustment') && <p className="quiet">{monthLabel(month)} · {lease.resident}</p>}
-          {action === 'rent' && <Label title="Effective month">
-            <input type="month" name="effective" defaultValue={month} min={lease.start_month.slice(0, 7)} max={lease.end_month?.slice(0, 7)} required/>
-          </Label>}
           {action==='end' && <DepartureFields month={month} start={lease.start_month}/>}
           {action==='adjustment' && <Label title="Effect on tenant bill"><select name="effect"><option value="reduce">Reduce amount owed</option><option value="increase">Increase amount owed</option></select></Label>}
           {action!=='end' && <MoneyField/>}

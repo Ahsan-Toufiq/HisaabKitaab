@@ -13,7 +13,7 @@ import { monthNow, useResource, type Session } from '../api';
 import { BalanceChart, Distribution, TrendChart } from './charts';
 import { amount, annualTable, monthName, sum, type Report } from './report';
 import { buildReportModel, reportMonths, palette } from './model';
-import { Panel, Select, DataTable } from './controls';
+import { ReportScope, Panel, Select, DataTable } from './controls';
 import { StatementRegister } from './statement-register';
 import './dashboard.css';
 
@@ -129,7 +129,12 @@ export function ReportView({
           <button
             aria-label="Print or save as PDF"
             title="Print or save as PDF"
-            onClick={() => window.print()}
+            onClick={() => {
+              const previous=document.title;
+              document.title=resident?'Tenant financial report':'Property financial report';
+              window.addEventListener('afterprint',()=>{document.title=previous;},{once:true});
+              window.print();
+            }}
           >
             <Printer size={16} />
           </button>
@@ -242,7 +247,7 @@ export function ReportView({
           </article>
         ))}
       </div>
-      <div className="ins-grid">
+      <ReportScope.Provider value={scopeLabel+' · '+monthName(from)+' – '+monthName(to)}><div className="ins-grid">
         <Panel
           title="Billing & collections"
           sub="Monthly activity · PKR"
@@ -431,7 +436,7 @@ export function ReportView({
           file={file}
           openLedger={openLedger}
         />
-      </div>
+      </div></ReportScope.Provider>
     </div>
   );
 }

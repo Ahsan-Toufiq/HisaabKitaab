@@ -1,3 +1,4 @@
+import {applyReceiptHistory} from './payment-allocation.js';
 import {ledgerInputs} from './ledger-inputs.js';
 import {settlement} from './statement-details.js';
 import { HttpError, required } from './errors.js';
@@ -31,6 +32,7 @@ export async function loadLedger(db, user, id, month, { today = billingToday(), 
     data.movements=data.movements.filter(e=>!e.received_on || e.received_on<=asOf);
   }
   const ledger = calculateLedger({lease,...inputs.get(id)}, month);
+  applyReceiptHistory([...ledger.history].reverse());
   const result = {
     ...ledger,stamp:settlement(ledger.current,today,dueDate), dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
     overdue: isOverdue(ledger.current.balance, dueDate, today),
@@ -47,7 +49,7 @@ async function listStatementMonths(db, user, lease, today) {
       UNION ALL SELECT month FROM hisaab_kitaab.movements WHERE org_id=$1 AND lease_id=$2
       UNION ALL SELECT month FROM hisaab_kitaab.invoice_notes WHERE org_id=$1 AND lease_id=$2 AND body<>''
       UNION ALL SELECT month FROM hisaab_kitaab.issued_invoices WHERE org_id=$1 AND lease_id=$2
-      UNION ALL SELECT effective_month FROM hisaab_kitaab.rent_terms WHERE org_id=$1 AND lease_id=$2
+      UNION ALL SELECT effective_month FROM hisaab_kitaab.lease_rent_schedule WHERE org_id=$1 AND lease_id=$2
       UNION ALL SELECT e.month FROM hisaab_kitaab.variable_entries e
         JOIN hisaab_kitaab.rule_targets t ON (t.org_id,t.property_id,t.rule_id)=(e.org_id,e.property_id,e.rule_id)
         JOIN hisaab_kitaab.charge_rules r ON (r.org_id,r.property_id,r.id)=(e.org_id,e.property_id,e.rule_id)

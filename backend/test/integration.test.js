@@ -173,7 +173,7 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await put(prefix + '/details', admin, { ...details, start:'2024-12', amount:125000 });
   const corrected = await request(prefix + '/ledger?month=2025-01', {token:admin});
   assert.equal(corrected.current.opening,-125000);
-  assert.equal(corrected.current.charges,125000);
+  assert.equal(corrected.current.charges,100000); // January retains its existing unit rate.
   await put(prefix + '/details', admin, details);
   const unitPath = '/units/' + a.id + '/leases';
   assert.equal((await request(unitPath,{token:admin})).rows[0].cnic,'00000-0000000-0');
@@ -244,7 +244,12 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await post(prefix + '/payment', staff, payment, 403, randomUUID());
   await post(prefix + '/payment', admin, { ...payment, amount: -1 }, 422, randomUUID());
   await patch(propertyPath, admin, {...propertyUpdate,dueDay:15});
-  await post(prefix + '/payment', admin, {...payment,amount:100000}, 201, randomUUID());
+  await post(prefix + '/payment', admin, {...payment,month:'2025-01',amount:100000}, 201, randomUUID());
+  assert.equal((await request(ledgerPath+'2025-01',{token:admin})).current.paid,0);
+  assert.equal((await request('/units/'+a.id+'/bill-lease?month='+month,{token:admin})).id,alice.id);
+  await request('/units/'+a.id+'/bill-lease?month='+month,{token:aliceToken,status:403});
+  await request('/units/'+a.id+'/rent',{token:outsider,status:404});
+
   const paidPartly = await request(ledger,{token:aliceToken});
   assert.equal(paidPartly.current.paid,100000);
   assert.equal(paidPartly.overdue,true);

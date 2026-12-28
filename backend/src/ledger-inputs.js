@@ -3,8 +3,8 @@ export async function ledgerInputs(db, org, month, leases) {
   const result = await db.query(
     `SELECT l.id,l.deposit_agreed AS initial_deposit,
 (SELECT coalesce(json_agg(d ORDER BY d.occurred_on,d.created_at,d.id),'[]'::json) FROM (SELECT id,kind,amount,occurred_on::text,note,created_at,to_char(greatest(occurred_on,l.start_month),'YYYY-MM') AS month FROM hisaab_kitaab.deposit_events WHERE org_id=l.org_id AND lease_id=l.id AND occurred_on<($2::date+interval '1 month')) d) AS deposits,
-(SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT effective_month::text, amount FROM hisaab_kitaab.rent_terms
-    WHERE org_id=l.org_id AND lease_id=l.id AND effective_month<=$2::date ORDER BY effective_month) q) AS terms,
+(SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT effective_month::text, amount FROM hisaab_kitaab.unit_rent_terms
+    WHERE org_id=l.org_id AND unit_id=l.unit_id AND effective_month<=$2::date ORDER BY effective_month) q) AS terms,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT r.id,r.title,r.credit,r.kind,r.amount,r.interval_months,r.start_month::text,r.end_month::text,
       json_agg(json_build_object('unit_id', t.unit_id, 'weight', t.weight) ORDER BY t.unit_id) AS targets
     FROM hisaab_kitaab.charge_rules r

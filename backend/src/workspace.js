@@ -1,3 +1,4 @@
+import {startingUnitRent,saveUnitRent} from './unit-rent.js';
 import {verifyDepositHistory} from './deposit-integrity.js';
 import { registerTenantAssets } from "./tenant-assets.js";
 import {registerCollections} from './collections.js';
@@ -93,6 +94,16 @@ export function registerWorkspace(router, pool) {
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
 
+  router.get('/units/:id/rent',async(req,res)=>{
+    requireAccess(req.user,'read');
+    const id=uuid.parse(req.params.id);
+    required(await pool.query('SELECT id FROM hisaab_kitaab.units WHERE org_id=$1 AND id=$2',[req.user.org_id,id]));
+    res.json((await pool.query(`SELECT to_char(effective_month,'YYYY-MM') AS month,amount FROM hisaab_kitaab.unit_rent_terms WHERE org_id=$1 AND unit_id=$2 ORDER BY effective_month DESC`,[req.user.org_id,id])).rows);
+  });
+  mutation(router,pool,'put','/units/:id/rent','admin',z.object({month,amount:cents}),async(db,org,body,id)=>{
+    const property=await saveUnitRent(db,org,id,billingMonth(body.month),body.amount);
+    return {event:'unit.rent_scheduled',details:{unit:id,...body},depositCheck:{property,from:body.month}};
+  });
   router.get('/properties', async (req, res) => {
     requireAccess(req.user, 'read');
     const { page, q } = paging.parse(req.query);
@@ -133,19 +144,18 @@ export function registerWorkspace(router, pool) {
     const row = required(await db.query(`INSERT INTO hisaab_kitaab.leases(org_id,property_id,unit_id,resident,start_month,end_month,cnic,phone,move_in,move_out,deposit_agreed)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [org, body.propertyId, body.unitId, body.resident, start, end,
       body.cnic || null, body.phone || null,body.moveIn,body.moveOut,body.depositAgreed??0]));
-    await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
-      VALUES ($1,$2,$3,$4)`, [org, row.id, start, body.amount]);
+    const initialRent=await startingUnitRent(db,org,body.unitId,start,body.amount);
     await db.query(`UPDATE hisaab_kitaab.handovers h SET incoming_id=$3 FROM hisaab_kitaab.leases prior
       WHERE h.org_id=$1 AND h.unit_id=$2 AND h.recipient='incoming' AND h.incoming_id IS NULL AND prior.id=h.departing_id AND prior.start_month<$4`,[org,body.unitId,row.id,start]);
-    return created('lease.created', row, { unitId: body.unitId, start, end, initialRent: body.amount });
+    return created('lease.created', row, { unitId: body.unitId, start, end, initialRent });
   });
 
   mutation(router, pool, 'post', '/leases/:id/rent', 'admin', z.object({ month, amount: cents }), async (db, org, body, id) => {
     const period = billingMonth(body.month);
     await leasePeriod(db, org, id, period);
-    await db.query(`INSERT INTO hisaab_kitaab.rent_terms(org_id,lease_id,effective_month,amount)
-      VALUES ($1,$2,$3,$4)`, [org, id, period, body.amount]);
-    return { depositCheck:{lease:id,from:body.month},event: 'rent.scheduled', details: { id, ...body } };
+    const lease=required(await db.query('SELECT unit_id FROM hisaab_kitaab.leases WHERE org_id=$1 AND id=$2',[org,id]));
+    const property=await saveUnitRent(db,org,lease.unit_id,period,body.amount);
+    return { depositCheck:{property,from:body.month},event: 'rent.scheduled', details: { id, ...body } };
   });
 
   mutation(router, pool, 'patch', '/leases/:id', 'admin', z.object({ end: month, moveOut:date.optional(),utilities:z.enum(['outgoing','property','incoming']).optional() }), async (db, org, body, id) => {
@@ -274,12 +284,13 @@ export function registerWorkspace(router, pool) {
   for (const [kind, schema] of Object.entries(movementFields)) {
     mutation(router, pool, 'post', '/leases/:id/' + kind, kind === 'payment' ? 'payments' : 'admin', schema,
       async (db, org, body, lease) => {
-        const period = billingMonth(body.month);
+        const postedMonth = kind === 'payment' ? body.receivedOn.slice(0, 7) : body.month;
+        const period = billingMonth(postedMonth);
         await leasePeriod(db, org, lease, period, true);
         const row = required(await db.query(`INSERT INTO hisaab_kitaab.movements
           (org_id,lease_id,month,kind,amount,note,received_on,method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [org, lease, period, kind, body.amount, body.note, body.receivedOn ?? null,body.method??'']));
-        return {...created('ledger.' + kind, row, { lease, ...body }),depositCheck:{lease,from:body.month}};
+        return {...created('ledger.' + kind, row, { lease, ...body, month:postedMonth }),depositCheck:{lease,from:postedMonth}};
       }, { replay: true });
   }
 
@@ -339,7 +350,7 @@ export function registerWorkspace(router, pool) {
     const unit = uuid.optional().parse(req.query.unit);
     const scope = z.enum(['all','former']).default('all').parse(req.query.scope);
     const endOfStay = "coalesce(l.move_out,(l.end_month+interval '1 month - 1 day')::date)";
-    const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,l.start_month::text,l.end_month::text,CASE WHEN $5 THEN l.phone END AS phone,CASE WHEN $5 THEN l.cnic END AS cnic,(SELECT json_agg(json_build_object('month',effective_month::text,'amount',amount) ORDER BY effective_month) FROM hisaab_kitaab.rent_terms t WHERE t.org_id=l.org_id AND t.lease_id=l.id) AS terms,
+    const result=await pool.query(`SELECT l.id,l.resident,u.label AS unit,l.start_month::text,l.end_month::text,CASE WHEN $5 THEN l.phone END AS phone,CASE WHEN $5 THEN l.cnic END AS cnic,(SELECT json_agg(json_build_object('month',effective_month::text,'amount',amount) ORDER BY effective_month) FROM hisaab_kitaab.lease_rent_schedule t WHERE t.org_id=l.org_id AND t.lease_id=l.id) AS terms,
         coalesce(l.move_in::text,to_char(l.start_month,'YYYY-MM')) AS arrival,
         coalesce(l.move_out::text,to_char(l.end_month,'YYYY-MM')) AS departure
       FROM hisaab_kitaab.leases l JOIN hisaab_kitaab.units u ON u.org_id=l.org_id AND u.id=l.unit_id

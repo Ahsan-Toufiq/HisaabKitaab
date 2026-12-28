@@ -5,24 +5,23 @@ import {UtilityRules} from './utility-rules';
 import { BillEditor, SharedExpenses } from './shared-expenses';
 import { useState } from 'react';
 import { CalendarDays, Plus, ReceiptText } from 'lucide-react';
-import { can, money, monthLabel, save, useResource, type BillingTarget,type Charge, type Lease, type Page, type Unit } from './api';
+import { can, money, monthLabel, save, useResource, type Charge, type Lease, type Page, type Unit } from './api';
 import { PropertyPicker, type ScreenProps } from './properties';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, PageNav, SearchField, useList, value } from './ui';
 
-export function Billing({ returnToLedger,initial,session, month, revision, refresh, notify }: ScreenProps & {initial?:BillingTarget;returnToLedger:()=>void}) {
+export function Billing({ session, month, revision, refresh, notify }: ScreenProps) {
   const [mode, setMode] = useState<'variable' | 'rules'>('variable');
   const [page, setPage] = useState(1);
-  const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge } | {kind:'pending';charge:Pick<Charge,'id'|'title'|'property'|'entered'|'reading'>} | undefined>(initial?.kind==='variable'?{kind:'pending',charge:{...initial,entered:null,reading:null}}:undefined);
+  const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge } | undefined>();
   const [oneTime,setOneTime]=useState(false);
   const [ruleType, setRuleType] = useState('amount');
   const token = session.token;
-  const [filters,setFilters]=useState({...emptyFilters,property:initial?.propertyId??''});
-  const [jump,setJump]=useState(initial);
+  const [filters,setFilters]=useState(emptyFilters);
   const qs=new URLSearchParams();for(const k of ['property','unit','tenant'] as const)if(filters[k])qs.set(k,filters[k]);
   const scope='&'+qs;
   const admin = session.user.role === 'admin';
   const result = useResource<Page<Charge>>('/charges?' + new URLSearchParams({ month, mode, page: String(page) })+scope, token, revision);
-  const done = (message: string) => { open(undefined); refresh(); notify(message);if(initial && edit?.kind==='pending')returnToLedger(); };
+  const done = (message: string) => { open(undefined); refresh(); notify(message); };
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">{monthLabel(month)}</p><h2>Billing desk</h2>
       <p>Enter utility amounts and manage scheduled charges.</p></div>
@@ -51,7 +50,7 @@ export function Billing({ returnToLedger,initial,session, month, revision, refre
       </div>)}
     </div>
     <PageNav page={page} more={Boolean(result.data?.more)} change={setPage}/>
-    <UtilityRules afterPost={initial && jump?returnToLedger:undefined} clearJump={()=>setJump(undefined)} scope={scope} initialSeries={jump?.kind==='utility' && jump.month===month?jump.id:undefined} key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
+    <UtilityRules scope={scope} key={mode+month} view={mode} {...{session,month,revision,refresh,notify}}/>
     {mode==='variable' && <SharedExpenses scope={scope} key={month} {...{session,month,revision,refresh,notify}}/>}
     {oneTime && <Dialog title="Add one-time bill" close={()=>setOneTime(false)}><BillEditor mayPay={can(session.user,'payments')} editor={{kind:'new'}} month={month} token={token} done={()=>{setOneTime(false);done('Supplier bill posted.')}}/></Dialog>}
     {edit?.kind === 'new' && <Dialog title="New charge rule" close={() => open(undefined)}>
@@ -61,7 +60,7 @@ export function Billing({ returnToLedger,initial,session, month, revision, refre
       {ruleType === 'utility' ? <UtilityTemplateForm token={token} month={month} done={()=>done('Monthly utility rule added.')}/> :
         <RuleForm token={token} month={month} done={() => done('Charge rule added.')}/>}
     </Dialog>}
-    {(edit?.kind === 'entry' || edit?.kind === 'pending') && <Dialog title={edit.charge.title} close={() => open(undefined)}>
+    {edit?.kind === 'entry' && <Dialog title={edit.charge.title} close={() => open(undefined)}>
       <EditForm submit={async form => {
         await save('/charges/' + edit.charge.id + '/entry', token, 'PUT', { month, amount: amount(form), reading: value(form, 'reading') });
         done('Monthly expense saved.');

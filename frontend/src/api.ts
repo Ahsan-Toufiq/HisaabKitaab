@@ -18,13 +18,12 @@ export type Charge = {
   start_month: string; end_month: string | null; target_count: number;
 };
 export type PendingEntry = {id:string;title:string;month:string;kind:"utility"|"variable"};
-export type BillingTarget = PendingEntry & {property:string;propertyId:string;leaseId:string};
 export type Statement = {
   month: string; opening: number; charges: number; paid: number; supplierCredits: number; adjustments: number; balance: number;
   status: 'draft' | 'credit' | 'settled' | 'partial' | 'carried' | 'due'; earlierMissing: number;
   items: { title: string; kind: string; amount: number }[];
   missing: string[];awaiting?:PendingEntry[];
-  activity: { kind: 'payment' | 'deposit_payment' | 'deposit_credit' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
+  activity: { applications?:{month:string|null;amount:number}[]; kind: 'payment' | 'deposit_payment' | 'deposit_credit' | 'adjustment' | 'supplier_credit'; amount: number; note: string; received_on: string | null; created_at: string }[];
 };
 export type Ledger = {
   stamp:{label:string;date:string|null};overdue: boolean;

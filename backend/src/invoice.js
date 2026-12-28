@@ -2,7 +2,6 @@ import { meterBreakdown } from './statement-details.js';
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 
-const brand = fileURLToPath(new URL('../assets/brand-mark.png', import.meta.url));
 const font = fileURLToPath(new URL('../assets/NotoSans.ttf', import.meta.url));
 const serif = fileURLToPath(new URL('../assets/Newsreader-Medium.ttf', import.meta.url));
 const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -10,7 +9,6 @@ const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric
 const dueDates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
 const amount = (value) => amounts.format(value / 100);
-const singleLine = (value) => value.trim().replace(/\s+/g, ' ');
 
 const ink = '#202c42';
 const muted = '#526077';
@@ -21,14 +19,14 @@ const softBlue = '#eef1f6';
 
 export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details, stamp }) {
   const provisional = current.status === 'draft';
-  const title = provisional ? 'Provisional rent invoice' : 'Rent invoice';
+  const title = 'Monthly Rent Invoice';
   const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
   const issued = dates.format(new Date());
   const doc = new PDFDocument({
     size: 'A4',
     margin: 42,
     bufferPages: true,
-    info: { Title: title + ' | ' + period, Author: 'Hisaab Kitaab' },
+    info: { Title: title + ' | ' + period },
   });
   const chunks = [];
   const finished = new Promise((resolve, reject) => {
@@ -62,7 +60,6 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
 
   function newPage() {
     doc.addPage();
-    label('HISAAB KITAAB', left, 43, 120, 'left', ink);
     text(title + ' / ' + period, left + 120, 41, width - 120, { size: 9, color: muted, align: 'right' });
     line(63, brass);
     y = 80;
@@ -110,9 +107,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     }
     y += 11;
   }
-  doc.image(brand, left, 34, { fit: [36, 32] });
-  text('Hisaab Kitaab', left + 45, 35, 200, { size: 19, face: serif });
-  label('MONTHLY RENT INVOICE', left + 46, 55, 185);
+  text(title, left, 37, width - 195, { size: 21, face: serif });
   text(period, right - 190, 36, 190, { size: 19, face: serif, align: 'right' });
   label('Issued ' + issued, right - 190, 57, 190, 'right');
   line(75, brass);
@@ -140,37 +135,39 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   ]);
   y = Math.max(tenantEnd, propertyEnd) + 8;
   const balanceTitle = current.balance > 0 ? 'Credit carried forward' : 'Amount due';
-  doc.rect(left, y, width, 52).fill(paper);
-  doc.rect(left, y, 3, 52).fill(brass);
+  const closed = stamp?.label === 'Closed without payment';
+  const cardHeight = closed ? 76 : 52;
+  doc.rect(left, y, width, cardHeight).fill(paper);
+  doc.rect(left, y, 3, cardHeight).fill(brass);
   label((provisional ? 'Provisional · ' : '') + balanceTitle, left + 12, y + 5, 185);
   text('PKR ' + amount(Math.abs(current.balance)), left + 12, y + 19, width * 0.55, {
     size: 22,
     face: serif,
   });
-  label('Due date  ' + displayValue(dateLabel(dueDate)), left + width * 0.45, y + 32, width * 0.25);
+  label('Due date  ' + displayValue(dateLabel(dueDate)), closed ? left + 12 : left + width * 0.45, y + (closed ? 48 : 32), closed ? width * 0.45 : width * 0.25);
   if (stamp && !['Unpaid','Amount due'].includes(stamp.label)) {
     const color = ({Paid:'#146238','Partially paid':'#795400','Closed without payment':'#a02432'})[stamp.label] ?? ink;
     const fill = ({Paid:'#e6f4eb','Partially paid':'#fff1aa','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
-    const seal = stamp.label === 'Closed without payment' ? 'CLOSED WITHOUT PAY' : stamp.label.toUpperCase();
-    const x = right - 139,
+    const seal = stamp.label.toUpperCase();
+    const w = closed ? 208 : 127,
+      x = right - w - 12,
       top = y + 6,
-      w = 127,
-      h = 39;
-    doc.save().rotate(-3, { origin: [x + w / 2, top + h / 2] });
+      h = closed ? 62 : 39;
+    doc.save().rotate(closed ? 0 : -3, { origin: [x + w / 2, top + h / 2] });
     doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).fillAndStroke(fill,color);
     doc.strokeColor(color)
       .roundedRect(x + 3, top + 3, w - 6, h - 6, 1)
       .lineWidth(0.55)
       .stroke();
     text(seal, x + 6, top + 6, w - 12, { color, size: seal.length > 14 ? 9 : 12, align: 'center' });
-    text(stamp.date ? dateLabel(stamp.date) : 'ACCOUNT STATUS', x + 6, top + 23, w - 12, {
+    text(closed ? 'Payments received by month-end update this status.\nAny remaining balance carries to the next invoice.\nThank you!' : stamp.date ? dateLabel(stamp.date) : 'ACCOUNT STATUS', x + 6, top + 23, w - 12, {
       size: 7,
       color: muted,
       align: 'center',
     });
     doc.restore();
   }
-  y += 65;
+  y += cardHeight + 13;
   table(
     'Rent and charges',
     [
@@ -207,7 +204,8 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
           ? 'Supplier reimbursement'
           : m.kind==='deposit_payment' ? 'Deposit received' : m.kind==='deposit_credit' ? 'Deposit credit' : 'Balance adjustment',
       m.method,
-      m.note,
+      [m.note, ...(m.applications?.length && m.applications.some(a=>a.month!==current.month) ?
+        m.applications.map(a=>(a.month ? periods.format(new Date(a.month+'-01T00:00:00Z')) : 'Advance credit')+' · '+amount(a.amount)) : [])].filter(Boolean).join('\n'),
       signed(-m.amount),
     ]),
   );
@@ -353,11 +351,6 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   for (let page = 0; page < pages.count; page++) {
     doc.switchToPage(page);
     line(bottom + 13, brass);
-    style(8, muted).text(singleLine(lease.organization), left, bottom + 19, {
-      width: width - 75,
-      height: 18,
-      ellipsis: true,
-    });
     label(page + 1 + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
   }
   doc.end();

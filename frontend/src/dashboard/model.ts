@@ -74,7 +74,7 @@ export function buildReportModel(
   ]
     .filter(Boolean)
     .join(' · ');
-  const file = ['Hisaab-Kitaab', from, to, unit && unitsById.get(unit)?.label]
+  const file = ['Financial-report', from, to, unit && unitsById.get(unit)?.label]
     .filter(Boolean)
     .join('-')
     .replace(/[^\w.-]/g, '-');
