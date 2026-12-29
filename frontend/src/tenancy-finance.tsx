@@ -64,8 +64,7 @@ export function TenancyFinance({
                 </small>
               </span>
               <strong>
-                {['waived', 'applied', 'returned', 'deducted'].includes(entry.kind) ? '−' : '+'}
-                {money(entry.amount)}
+                {money(['waived', 'applied', 'returned', 'deducted'].includes(entry.kind) ? -Number(entry.amount) : entry.amount)}
               </strong>
             </div>
           ))}

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {money,signedMoney,monthLabel,save,useResource,type Ledger,type Session} from './api';
+import {money,monthLabel,save,useResource,type Ledger,type Session} from './api';
 import {PdfDownload} from './pdf-download';
 import {PendingEntries} from './pending-entry';
 import {amount,Dialog,EditForm,Feedback,Label,MoneyField,value} from './ui';
@@ -14,10 +14,10 @@ export function UnitInvoice({unitId,month,session,revision,refresh}:Props){
   const current=ledger.data?.current;
   return <section className="line-section"><h3>Monthly rent invoice <span>PKR</span></h3>
     {current && <dl className="unit-invoice-summary" aria-label={'Invoice summary for '+monthLabel(period)}>
-      <div><dt>Opening Balance</dt><dd>{signedMoney(-current.opening)}</dd></div>
+      <div><dt>Opening Balance</dt><dd>{money(-current.opening)}</dd></div>
       <div><dt>New charges</dt><dd>{money(current.charges)}</dd></div>
       <div><dt>Payments received</dt><dd>{money(current.paid)}</dd></div>
-      <div><dt>Amount Due</dt><dd>{signedMoney(-current.balance)}</dd></div>
+      <div><dt>Amount Due</dt><dd>{money(-current.balance)}</dd></div>
     </dl>}
     {current && current.supplierCredits>0 && <small className="unit-invoice-credit">Supplier payment credited · PKR {money(current.supplierCredits)}</small>}
     <Label title="Invoice month"><input type="month" value={period} onChange={e=>setPeriod(e.target.value)}/></Label>

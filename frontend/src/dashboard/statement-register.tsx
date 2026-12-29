@@ -113,7 +113,7 @@ export function StatementRegister({
                     <small>{unitFor(r).label}</small>
                   </td>
                   {[r.opening, r.charges, r.paid, r.balance].map((v, k) => (
-                    <td key={k}>{(k===0 || k===3) && v>0 ? '+' : ''}{amount(v)}</td>
+                    <td key={k}>{amount(v)}</td>
                   ))}
                   <td>
                     <span className="ins-status">{r.status}</span>

@@ -101,9 +101,7 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
 }
 
 export const can = (user: User, ability: Ability) => user.role === 'admin' || user.permissions.includes(ability);
-export const money = (value: number | string) =>
-  new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((Number(value) || 0) / 100);
-export const signedMoney = (value:number) => (value > 0 ? '+' : '') + money(value);
+export { money } from './money';
 export const monthNow = () => new Intl.DateTimeFormat('sv-SE',
   { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit' }).format(new Date());
 export const today = () => new Intl.DateTimeFormat('sv-SE',

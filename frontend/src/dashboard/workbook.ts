@@ -27,7 +27,7 @@ export async function downloadWorkbook(tables: Table[], name: string) {
       ...table.rows.map((row) =>
         row.map((value) =>
           typeof value === 'number'
-            ? { value, type: Number, format: '#,##0.##;[Red](#,##0.##);0' }
+            ? { value, type: Number, format: '#,##0.##;[Red]-#,##0.##;0' }
             : { value, type: String },
         ),
       ),

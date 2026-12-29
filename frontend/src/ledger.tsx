@@ -5,7 +5,7 @@ import { TenancyFinance } from './tenancy-finance';
 import { emptyFilters, LedgerFilters } from './ledger-filters';
 import { useState } from 'react';
 import { ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
-import { can, initials, money, signedMoney, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
+import { can, initials, money, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
 import { PdfDownload } from './pdf-download';
 import { amount, BackButton, Dialog, EditForm, Empty, Feedback, Label, MoneyField,
   PagedFooter, SearchField, useList, value } from './ui';
@@ -98,17 +98,17 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       </select></Label>
     </div>
     <div className="summary-grid">
-      <div><span>Opening Balance</span><strong>{signedMoney(-current.opening)}</strong></div>
+      <div><span>Opening Balance</span><strong>{money(-current.opening)}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
       <div><span>Payments</span><strong>{money(current.paid)}</strong></div>
       {!!current.supplierCredits && <div><span>Paid to suppliers</span><strong>{money(current.supplierCredits)}</strong></div>}
-      <div className="balance"><span>Amount Due · PKR</span><strong>{signedMoney(-current.balance)}</strong></div>
+      <div className="balance"><span>Amount Due · PKR</span><strong>{money(-current.balance)}</strong></div>
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
       {trace.length ? <>
         <p>Carried Forward from {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}.</p>
         {trace.map(row=><button key={row.month} className="statement-row trace-month" onClick={()=>setMonth(row.month)}>
-          <span>{monthLabel(row.month)}</span><strong>PKR {signedMoney(-row.amount)} ↗</strong></button>)}
+          <span>{monthLabel(row.month)}</span><strong>PKR {money(-row.amount)} ↗</strong></button>)}
       </> : <p>The previous month closed with a zero balance.</p>}
     </details>}
     {user.role === 'resident' && <TenancyFinance readOnly id={id} token={session.token} revision={revision} refresh={refresh}/>}
@@ -124,7 +124,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       {current.items.length ? current.items.map((line, index) => <div className="statement-row" key={index}>
         <span>{line.title}{line.kind==='refund' && <small>Tenant refund</small>}{line.kind === 'shared' && <small>Shared expense</small>}</span><strong>{money(line.amount)}</strong>
       </div>) : <p className="quiet">No new charges in this period.</p>}
-      {adjustments.map((row,i)=><div className="statement-row" key={i}><span>{row.note || 'Balance adjustment'}</span><strong>{signedMoney(-row.amount)}</strong></div>)}
+      {adjustments.map((row,i)=><div className="statement-row" key={i}><span>{row.note || 'Balance adjustment'}</span><strong>{money(-row.amount)}</strong></div>)}
       <div className="statement-row"><strong>Invoice Amount</strong><strong>{money(invoiceAmount)}</strong></div>
     </div>
     <div className="line-section">
@@ -133,7 +133,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
         <span>{row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'}
           <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
-      <div className="statement-row"><strong>Carried Forward</strong><strong>{signedMoney(-current.balance)}</strong></div>
+      <div className="statement-row"><strong>Carried Forward</strong><strong>{money(-current.balance)}</strong></div>
     </div>
     {paymentInstructions && <section className="line-section">
       <h3>Payment instructions</h3>

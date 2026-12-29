@@ -320,7 +320,7 @@ export function ReportView({
                         {nameFor(r)}
                         <small>{unitFor(r).label}</small>
                       </td>
-                      <td>{r.balance>0?'+':''}{amount(r.balance)}</td>
+                      <td>{amount(r.balance)}</td>
                     </tr>
                   ))}
                 </tbody>
