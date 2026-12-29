@@ -148,9 +148,4 @@ function App() {
   }}/>;
 }
 
-const { hostname, pathname, search, hash } = window.location;
-if (hostname === 'hisaab-kitaab-85vr.onrender.com') {
-  window.location.replace('https://estatejournal.digi7.org' + pathname + search + hash);
-} else {
-  createRoot(document.getElementById('root')!).render(<App/>);
-}
+createRoot(document.getElementById('root')!).render(<App/>);

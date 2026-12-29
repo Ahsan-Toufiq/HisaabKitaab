@@ -1,7 +1,9 @@
 services:
   - type: web
     runtime: static
-    name: hisaab-kitaab
+    name: estate-journal
+    domains:
+      - estatejournal.digi7.org
     buildCommand: npm ci --workspace frontend --include-workspace-root && npm run build
     staticPublishPath: frontend/dist
     envVars:
@@ -22,3 +24,18 @@ services:
       - path: /*
         name: Content-Security-Policy
         value: "default-src 'self'; connect-src 'self' https:; img-src 'self'; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
+  - type: web
+    runtime: static
+    name: hisaab-kitaab
+    autoDeployTrigger: "off"
+    # Published files take precedence over redirects. Keep the old site free of application assets.
+    buildCommand: mkdir -p redirect-site && touch redirect-site/.keep
+    staticPublishPath: redirect-site
+    routes:
+      - type: redirect
+        source: /
+        destination: https://estatejournal.digi7.org/
+      - type: redirect
+        source: /*
+        destination: https://estatejournal.digi7.org/*

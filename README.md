@@ -70,7 +70,7 @@ Ledger filters combine month, property, unit, name, payment status and overdue b
 
 ## Render deployment
 
-`render.yaml` defines the static frontend. Set `VITE_HK_API_BASE` to the public, HTTPS backend origin with the `/api/hk` suffix at build time. The custom domain can be added to the static service when DNS is available. Add that exact HTTPS origin to `HK_FRONTEND_ORIGINS` before sending users to it.
+The `estate-journal` static service serves `estatejournal.digi7.org`. Point the subdomain CNAME to `estate-journal.onrender.com`, set `VITE_HK_API_BASE` to the HTTPS backend URL including `/api/hk`, and allow the custom origin in `HK_FRONTEND_ORIGINS`. Keep the original `hisaab-kitaab` service for existing bookmarks. Its Render routes in `render.yaml` permanently redirect paths and query strings to the custom domain before the browser loads the app.
 
 For a co-hosted API, package `backend/` with `npm pack --workspace backend` and pin the release in the host's lockfile. Import `createHkListener` from `@hisaab-kitaab/backend/listener`. Route only `/api/hk` and its descendants to that listener, ahead of host CORS, cookie and body parsing. Close the listener with the host process. Keep the host's normal migrations and health check independent.
 
