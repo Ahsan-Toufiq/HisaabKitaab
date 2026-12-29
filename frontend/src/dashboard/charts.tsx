@@ -26,7 +26,7 @@ export function TrendChart({ points }: { points: Trend[] }) {
             x2={width - 8}
             y1={y(v)}
             y2={y(v)}
-            stroke="#dce5e2"
+            stroke="var(--rule)"
             strokeDasharray={v ? '3 4' : undefined}
           />
           <text x={left - 8} y={y(v) + 4} textAnchor="end">
@@ -49,7 +49,7 @@ export function TrendChart({ points }: { points: Trend[] }) {
                 width={bar}
                 height={Math.abs(y(v) - y(0))}
                 rx="2"
-                fill={j ? '#117669' : '#94b5ba'}
+                fill={j ? 'var(--chart-brass)' : 'var(--chart-navy)'}
               />
             ))}
             <text x={x} y={height - 8} textAnchor="middle">
@@ -109,7 +109,7 @@ export function BalanceChart({
           <text x="45" y={y(v) + 4} textAnchor="end">
             {new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v / 100)}
           </text>
-          <line x1="54" x2="630" y1={y(v)} y2={y(v)} stroke="#dde5de" strokeDasharray="3 4" />
+          <line x1="54" x2="630" y1={y(v)} y2={y(v)} stroke="var(--rule)" strokeDasharray="3 4" />
         </g>
       ))}
       {(['outstanding', 'credit'] as const).map((key, k) => (
@@ -117,11 +117,11 @@ export function BalanceChart({
           <polyline
             points={points.map((p, i) => x(i) + ',' + y(k ? -p[key] : p[key])).join(' ')}
             fill="none"
-            stroke={k ? '#ad7835' : '#326d8a'}
+            stroke={k ? 'var(--chart-brass)' : 'var(--chart-navy)'}
             strokeWidth="3"
           />
           {points.map((p, i) => (
-            <circle key={p.month} cx={x(i)} cy={y(k ? -p[key] : p[key])} r="3.5" fill={k ? '#ad7835' : '#326d8a'}>
+            <circle key={p.month} cx={x(i)} cy={y(k ? -p[key] : p[key])} r="3.5" fill={k ? 'var(--chart-brass)' : 'var(--chart-navy)'}>
               <title>
                 {monthName(p.month)} · {k ? 'Overpaid' : 'Owing'} {amount(k ? -p[key] : p[key])} PKR
               </title>

@@ -26,8 +26,7 @@ svg { flex: 0 0 auto; vertical-align: middle; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-family: var(--serif); font-weight: 560; font-size: 25px; white-space: nowrap; }
-.brand img { width: 35px; height: 34px; object-fit: contain; }
-.brand > span { padding-top: 5px; }
+.brand img { display: block; width: 156px; max-width: 40vw; height: auto; }
 .eyebrow { display: flex; gap: 9px; align-items: center; font-size: .69rem; line-height: 1.6; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; color: var(--ink-soft); }
 .small-rule { background: #a98957; display: inline-block; height: 1px; width: 24px; flex: 0 0 auto; }
 .entrance { position: relative; perspective: 1600px; display: grid; grid-template-columns: minmax(370px, .86fr) minmax(460px, 1fr); min-height: 100svh; background: var(--paper); }
@@ -39,10 +38,10 @@ h1,h2,h3 { font-family: var(--serif); font-weight: 460; }
 .cover-top, .cover-bottom { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: #e5cca3; }
 .cover-top > span[lang] { font-size: 1.55rem; line-height: 1.5; font-family: "Noto Sans Arabic", "Noto Naskh Arabic", serif; }
 .cover-rule { flex: 1; height: 1px; background: #dac29452; }
-.cover-center { text-align: center; align-self: center; padding: 35px 0; }
-.imprint { display: grid; place-items: center; margin: 0 auto 31px; width: clamp(93px, 11vw, 151px); height: clamp(93px, 11vw, 151px); border: 1px solid #e1c7968f; border-radius: 50%; background: radial-gradient(circle, #fff5df, #ebd8b4); }
-.imprint img { width: 66%; height: 66%; object-fit: contain; }
-.cover-center h1 { font-size: clamp(69px, 8.5vw, 136px); line-height: .8; letter-spacing: -.065em; font-weight: 390; margin-left: -.04em; }
+.cover-center { display: flex; flex-direction: column; align-items: center; gap: clamp(18px, 2.2vw, 32px); text-align: center; align-self: center; padding: 35px 0; }
+.imprint { position: relative; flex: none; width: clamp(93px, 11vw, 151px); height: clamp(93px, 11vw, 151px); border: 1px solid #e1c7968f; border-radius: 50%; background: radial-gradient(circle, #fff5df, #ebd8b4); }
+.imprint img { position: absolute; inset: 16%; width: 68%; height: 68%; object-fit: contain; }
+.cover-center h1 { font-size: clamp(52px, 6vw, 100px); line-height: .95; letter-spacing: -.065em; font-weight: 390; margin-left: -.04em; }
 .cover-title-line { display: block; }
 .cover-center h1 b { color: #d4b17d; font-weight: inherit; }
 .cover-caption { display: flex; gap: 13px; justify-content: center; align-items: center; color: #dfc397; margin-top: 37px; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .24em; }
@@ -212,9 +211,9 @@ dialog::backdrop { background: #16203378; }
   .entrance-art { padding: 13px 15px 13px 20px; }
   .cover-frame { min-height: 0; display: block; padding: 10px; }
   .cover-top,.cover-bottom,.cover-caption { display: none; }
-  .cover-center { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 6px; }
+  .cover-center { flex-direction: row; justify-content: center; align-items: center; gap: 12px; padding: 6px; }
   .imprint { flex: 0 0 42px; width: 42px; height: 42px; margin: 0; }
-  .cover-center h1 { font-size: 33px; line-height: 1; white-space: nowrap; letter-spacing: -.03em; padding-top: 5px; }
+  .cover-center h1 { font-size: clamp(23px, 6vw, 33px); line-height: 1; white-space: nowrap; letter-spacing: -.03em; padding-top: 5px; }
   .cover-title-line { display: inline; }
   .entrance-content { flex: 1; grid-template-rows: 1fr auto; padding: 19px 23px 18px; }
   .entrance-nav { display: none; }
@@ -223,7 +222,7 @@ dialog::backdrop { background: #16203378; }
   .welcome > p { margin-bottom: 18px; }
   .workspace-header { padding: 9px 13px; min-height: 55px; }
   .workspace-header .brand { font-size: 22px; gap: 6px; }
-  .workspace-header .brand img { width: 29px; height: 27px; }
+  .workspace-header .brand img { width: 140px; }
   .workspace-divider,.organization,.profile > div { display: none; }
   .profile { gap: 4px; }
   .profile .avatar { width: 30px; height: 30px; }
@@ -313,9 +312,7 @@ dialog::backdrop { background: #16203378; }
 .deposit-totals dd,.rent-history dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rent-history > div { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; padding: .4rem 0; }
 
-.brand img {width:156px;height:auto;max-width:36vw;}
 button.avatar {border:0;}
-.cover-center h1 {font-size:clamp(52px,6vw,100px);line-height:.95;}
 
 .workspace-export {padding:1.25rem;border-bottom:1px solid var(--rule);background:var(--paper)}
 .workspace-export p {color:var(--ink-soft);margin:.3rem 0 .7rem;}

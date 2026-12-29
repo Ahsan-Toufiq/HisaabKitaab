@@ -1,7 +1,7 @@
 import { decimal, snapshot, sum, type Report, type Row, type Table } from './report';
 import { paymentTiming, portfolioPerformance, utilityCosts } from './insights';
 import type { User } from '../api';
-export const palette = ['#126e63', '#64969b', '#cca564', '#586e94'];
+export const palette = ['var(--chart-navy)', 'var(--chart-brass)', 'var(--chart-slate)', 'var(--chart-sand)'];
 export const reportMonths = (end: string) =>
   Array.from({ length: Number(end.slice(5)) }, (_, i) => end.slice(0, 5) + String(i + 1).padStart(2, '0'));
 function cutoffDay(end: string, today: string) {

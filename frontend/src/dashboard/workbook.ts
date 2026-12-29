@@ -22,7 +22,7 @@ export async function downloadWorkbook(tables: Table[], name: string) {
         type: String,
         fontWeight: 'bold',
         color: '#FFFFFF',
-        backgroundColor: '#20564D',
+        backgroundColor: '#182338',
       })),
       ...table.rows.map((row) =>
         row.map((value) =>
