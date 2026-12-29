@@ -12,9 +12,11 @@ const amount = (value) => amounts.format((value || 0) / 100);
 
 const ink = '#202c42';
 const muted = '#526077';
-const brass = '#a68148';
-const paper = '#f7f4ed';
-const rule = '#ded9ce';
+const accent = '#7792aa';
+const stripe = '#f8fafc';
+const headerFill = '#f0f4f7';
+const balanceFill = '#dfebf3';
+const rule = '#cfd9e1';
 
 export function invoiceAmounts(current) {
   const lines = [{title: 'Opening Balance', amount: -current.opening}, ...current.items];
@@ -74,7 +76,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   function newPage() {
     doc.addPage();
     text(title + ' / ' + period, left + 120, 41, width - 120, { size: 9, color: muted, align: 'right' });
-    line(63, brass);
+    line(63);
     y = 80;
   }
 
@@ -98,15 +100,15 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     function draw(cells, header = false) {
       const h = heights(cells);
       if (header) {
-        doc.rect(left, y, width, h).fill(ink);
-        doc.rect(left, y, 2, h).fill(brass);
+        doc.rect(left, y, width, h).fill(headerFill);
+        line(y + h);
         rowIndex = 0;
       } else if (rowIndex++ % 2 === 1) {
-        doc.rect(left, y, width, h).fill(paper);
+        doc.rect(left, y, width, h).fill(stripe);
       }
       let x = left;
       columns.forEach(([, w, align], i) => {
-        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? '#ffffff' : ink });
+        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? muted : ink });
         x += w;
       });
       y += h;
@@ -130,7 +132,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   text(title, left, 37, width - 195, { size: 21, face: serif });
   text(period, right - 190, 36, 190, { size: 19, face: serif, align: 'right' });
   label('Issued ' + issued, right - 190, 57, 190, 'right');
-  line(75, brass);
+  line(75);
   y = 86;
   const half = width / 2;
   const displayValue = (value) => value?.trim() || '—';
@@ -158,8 +160,8 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const balanceTitle = 'Invoice Amount';
   const closed = stamp?.label === 'Closed without payment';
   const cardHeight = closed ? 76 : 52;
-  doc.rect(left, y, width, cardHeight).fill(paper);
-  doc.rect(left, y, 3, cardHeight).fill(brass);
+  doc.rect(left, y, width, cardHeight).fill(stripe);
+  doc.rect(left, y, 3, cardHeight).fill(accent);
   label((provisional ? 'Provisional · ' : '') + balanceTitle, left + 12, y + 5, 185);
   text('PKR ' + amount(invoice.subtotal), left + 12, y + 19, width * 0.55, {
     size: 22,
@@ -192,19 +194,20 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const columns = [['Description', width - 130], ['PKR', 130, 'right']];
   table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, signed(row.amount)]));
   fit(38);
-  doc.rect(left, y, width, 30).fill(ink);
-  text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, color: '#ffffff', face: serif});
-  text('PKR ' + amount(invoice.subtotal), right - 165, y + 5, 155, {size: 15, color: '#ffffff', align: 'right'});
+  line(y, accent);
+  text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, face: serif});
+  text('PKR ' + amount(invoice.subtotal), right - 165, y + 5, 155, {size: 15, align: 'right'});
   y += 40;
   table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
     ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), amount(row.amount)]),
     ['', '', 'Total payments', amount(current.paid)],
   ]);
   fit(34);
-  line(y, ink);
-  text('Carried Forward', left + 6, y + 4, width - 155, {size: 12});
-  text('PKR ' + signed(invoice.subtotal - current.paid), right - 155, y + 4, 149, {size: 12, align: 'right'});
-  y += 30;
+  doc.rect(left, y, width, 30).fill(balanceFill);
+  doc.rect(left, y, 2.5, 30).fill(accent);
+  text('Carried Forward', left + 9, y + 5, width - 180, {size: 16, face: serif});
+  text('PKR ' + signed(invoice.subtotal - current.paid), right - 180, y + 3, 170, {size: 16, align: 'right'});
+  y += 38;
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
     for (const part of bill.parts) {
@@ -346,7 +349,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const pages = doc.bufferedPageRange();
   for (let page = 0; page < pages.count; page++) {
     doc.switchToPage(page);
-    line(bottom + 13, brass);
+    line(bottom + 13);
     label(page + 1 + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
   }
   doc.end();
