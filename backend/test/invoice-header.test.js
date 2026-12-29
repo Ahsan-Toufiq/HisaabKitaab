@@ -53,3 +53,17 @@ test('the headline, itemized adjustments and payment total reconcile to a signed
   assert.match(text,/PAID/);
   assert.doesNotMatch(text,/PARTIALLY|Advance credit/);
 });
+
+test('invoice amounts show a minus only for negative balances', async () => {
+  for (const [paid, expected] of [[0, '6,884.74'], [688474, '0.00'], [688475, '-0.01']]) {
+    const pdf = await renderInvoice({
+      lease: {resident: 'Tenant', property: 'Building', label: '3'},
+      current: {month: '2026-12', opening: 0, paid, items: [{title: 'Rent', amount: 688474}],
+        activity: paid ? [{kind: 'payment', amount: paid, received_on: '2026-12-18'}] : []},
+    });
+    const text = execFileSync('pdftotext', ['-layout', '-', '-'], {input: pdf, encoding: 'utf8'}).replace(/ +/g, ' ');
+    assert.ok(text.includes('Rent 6,884.74'));
+    assert.ok(text.includes('Carried Forward PKR ' + expected));
+    assert.doesNotMatch(text, /[+]\s*\d/);
+  }
+});

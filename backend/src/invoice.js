@@ -87,7 +87,6 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   }
 
   const dateLabel = (value) => (value ? dates.format(new Date(value + 'T12:00:00Z')) : '');
-  const signed = (value) => (value < 0 ? '− ' : value > 0 ? '+ ' : '') + amount(Math.abs(value));
   const reading = (n) => (n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 3 });
   function table(heading, columns, rows) {
     if (!rows.length) return;
@@ -192,7 +191,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   }
   y += cardHeight + 13;
   const columns = [['Description', width - 130], ['PKR', 130, 'right']];
-  table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, signed(row.amount)]));
+  table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, amount(row.amount)]));
   fit(38);
   line(y, accent);
   text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, face: serif});
@@ -206,7 +205,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   doc.rect(left, y, width, 30).fill(balanceFill);
   doc.rect(left, y, 2.5, 30).fill(accent);
   text('Carried Forward', left + 9, y + 5, width - 180, {size: 16, face: serif});
-  text('PKR ' + signed(invoice.subtotal - current.paid), right - 180, y + 3, 170, {size: 16, align: 'right'});
+  text('PKR ' + amount(invoice.subtotal - current.paid), right - 180, y + 3, 170, {size: 16, align: 'right'});
   y += 38;
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
@@ -320,7 +319,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
             e.kind
           ],
           e.note,
-          signed(change(e)),
+          amount(change(e)),
         ]),
         ['', 'Held at month end', '', amount(opening + activity.reduce((s, e) => s + change(e), 0))],
       ],
