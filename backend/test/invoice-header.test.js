@@ -48,7 +48,7 @@ test('the headline, grouped adjustments and payment total reconcile to a signed 
   assert.match(text,/Invoice Amount PKR 700.00/);
   assert.match(text,/Total negative amounts -300.00/);
   assert.match(text,/Total payments 900.00/);
-  assert.match(text,/Carried Forward PKR -200.00/);
+  assert.match(text,/Carried Forward PKR [−-]\s*200.00/);
   assert.match(text,/PAID/);
   assert.doesNotMatch(text,/PARTIALLY|Advance credit/);
 });

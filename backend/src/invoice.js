@@ -97,13 +97,13 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     const heights = (cells) =>
       Math.max(
         ...columns.map(([_, w], i) => style(8, ink).heightOfString(cell(cells[i]), { width: w - 12 })),
-      ) + 8;
+      ) + 6;
     function draw(cells, header = false) {
       const h = heights(cells);
       if (header) doc.rect(left, y, width, h).fill(softBlue);
       let x = left;
       columns.forEach(([, w, align], i) => {
-        text(cell(cells[i]), x + 6, y + 4, w - 12, { size: 8, align, color: header ? muted : ink });
+        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? muted : ink });
         x += w;
       });
       y += h;
@@ -122,7 +122,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       if (fit(heights(row))) head(true);
       draw(row);
     }
-    y += 11;
+    y += 8;
   }
   text(title, left, 37, width - 195, { size: 21, face: serif });
   text(period, right - 190, 36, 190, { size: 19, face: serif, align: 'right' });
@@ -205,7 +205,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   fit(34);
   line(y, ink);
   text('Carried Forward', left + 6, y + 4, width - 155, {size: 12});
-  text('PKR ' + amount(invoice.subtotal - current.paid), right - 155, y + 4, 149, {size: 12, align: 'right'});
+  text('PKR ' + signed(invoice.subtotal - current.paid), right - 155, y + 4, 149, {size: 12, align: 'right'});
   y += 30;
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
