@@ -37,7 +37,7 @@ test('individually named meters inform the rate and only billed shares appear in
   assert.match(allocation,/Kitchen meter/);
 });
 
-test('the headline, grouped adjustments and payment total reconcile to a signed carry',async()=>{
+test('the headline, itemized adjustments and payment total reconcile to a signed carry',async()=>{
   const current={month:'2026-12',status:'credit',opening:20000,paid:90000,balance:20000,
     items:[{title:'Rent',amount:100000}],activity:[
       {kind:'supplier_credit',note:'Motor reimbursement',amount:10000},
@@ -46,7 +46,8 @@ test('the headline, grouped adjustments and payment total reconcile to a signed 
     stamp:{label:'Partially paid',date:'2026-12-18'}});
   const text=execFileSync('pdftotext',['-layout','-','-'],{input:pdf,encoding:'utf8'}).replace(/ +/g,' ');
   assert.match(text,/Invoice Amount PKR 700.00/);
-  assert.match(text,/Total negative amounts -300.00/);
+  assert.doesNotMatch(text,/Total (positive|negative) amounts/i);
+  assert.match(text,/Motor reimbursement/);
   assert.match(text,/Total payments 900.00/);
   assert.match(text,/Carried Forward PKR [−-]\s*200.00/);
   assert.match(text,/PAID/);

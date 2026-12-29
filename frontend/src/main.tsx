@@ -26,7 +26,20 @@ const tabs = [
 
 function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
   const { user, token } = session;
-  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'dashboard');
+  const allowedTabs = tabs.filter(item => {
+    if (user.role === 'platform') return item.id === 'accounts';
+    if (user.role === 'resident') return item.id === 'dashboard' || item.id === 'ledger';
+    return user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit');
+  });
+  const tabKey = 'estate.tab.' + user.id;
+  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(() => {
+    try {
+      return allowedTabs.find(item => item.id === sessionStorage.getItem(tabKey))?.id ?? allowedTabs[0].id;
+    } catch { return allowedTabs[0].id; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(tabKey, tab); } catch { /* Storage can be disabled. */ }
+  }, [tabKey, tab]);
   const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -67,7 +80,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           }}/></label>}
       </div>}
       {!platform && <nav className={'divider-tabs'+(tab==='dashboard'?' ins-nav':'')} aria-label="Workspace navigation">
-        {tabs.filter(item => resident ? ['dashboard','ledger'].includes(item.id) : user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit')).map(item =>
+        {allowedTabs.map(item =>
           <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => {
             if (item.id === tab) return;
             setDirection(tabs.indexOf(item) > tabs.findIndex(section => section.id === tab) ? 'forward' : 'back');
@@ -98,8 +111,39 @@ function App() {
   const platform = /^\/admin(?:\.html|\/)?$/.test(window.location.pathname);
   const [session, setSession] = useState<Session>();
   const [message, setMessage] = useState<string>();
-  return session ? <Workspace session={session} logout={notice => { setSession(undefined); setMessage(notice); }}/>
-    : <AuthScreen platform={platform} onSignIn={setSession} message={message}/>;
+  const key = platform ? 'estate.platform.session' : 'estate.workspace.session';
+  const [savedToken, setSavedToken] = useState(() => {
+    try { return sessionStorage.getItem(key); } catch { return null; }
+  });
+  const [restoreError, setRestoreError] = useState('');
+  const [attempt, retry] = useState(0);
+  function clearSession(notice?: string) {
+    try { sessionStorage.removeItem(key); } catch { /* Storage can be disabled. */ }
+    setSavedToken(null);
+    setSession(undefined);
+    setMessage(notice);
+  }
+  useEffect(() => {
+    if (!savedToken) return;
+    const controller = new AbortController();
+    api<Session['user']>('/me', savedToken, {signal: controller.signal}).then(user => {
+      if (!controller.signal.aborted) setSession({user, token: savedToken});
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error.status === 401 || error.status === 403) clearSession('Your session ended. Sign in again.');
+      else setRestoreError('Your workspace could not be reached.');
+    });
+    return () => controller.abort();
+  }, [savedToken, attempt]);
+  if (session) return <Workspace session={session} logout={clearSession}/>;
+  if (savedToken) return <main className="workspace-main"><p role="status">{restoreError || 'Opening your workspace…'}</p>
+    {restoreError && <><button onClick={() => {setRestoreError(''); retry(n => n + 1);}}>Try again</button>
+      <button onClick={() => clearSession()}>Back to sign in</button></>}</main>;
+  return <AuthScreen platform={platform} message={message} onSignIn={next => {
+    try { sessionStorage.setItem(key, next.token); } catch { /* In-memory sign-in still works. */ }
+    setRestoreError('');
+    setSession(next);
+  }}/>;
 }
 
 createRoot(document.getElementById('root')!).render(<App/>);

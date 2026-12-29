@@ -15,7 +15,6 @@ const muted = '#526077';
 const brass = '#a68148';
 const paper = '#f7f4ed';
 const rule = '#ded9ce';
-const softBlue = '#eef1f6';
 
 export function invoiceAmounts(current) {
   const lines = [{title: 'Opening Balance', amount: -current.opening}, ...current.items];
@@ -27,11 +26,8 @@ export function invoiceAmounts(current) {
       amount: -row.amount,
     });
   }
-  const positive = lines.filter(row => row.amount >= 0);
-  const negative = lines.filter(row => row.amount < 0);
-  const total = rows => rows.reduce((sum, row) => sum + row.amount, 0);
-  const positiveTotal = total(positive), negativeTotal = total(negative);
-  return {positive, negative, positiveTotal, negativeTotal, subtotal: positiveTotal + negativeTotal, receipts};
+  const subtotal = lines.reduce((sum, row) => sum + row.amount, 0);
+  return {lines, subtotal, receipts};
 }
 
 export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details, stamp }) {
@@ -98,16 +94,22 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       Math.max(
         ...columns.map(([_, w], i) => style(8, ink).heightOfString(cell(cells[i]), { width: w - 12 })),
       ) + 6;
+    let rowIndex = 0;
     function draw(cells, header = false) {
       const h = heights(cells);
-      if (header) doc.rect(left, y, width, h).fill(softBlue);
+      if (header) {
+        doc.rect(left, y, width, h).fill(ink);
+        doc.rect(left, y, 2, h).fill(brass);
+        rowIndex = 0;
+      } else if (rowIndex++ % 2 === 1) {
+        doc.rect(left, y, width, h).fill(paper);
+      }
       let x = left;
       columns.forEach(([, w, align], i) => {
-        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? muted : ink });
+        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? '#ffffff' : ink });
         x += w;
       });
       y += h;
-      line(y);
     }
     function head(continued) {
       y = text(heading + (continued ? ' (continued)' : ''), left, y, width, { size: 15, face: serif }) + 3;
@@ -122,6 +124,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       if (fit(heights(row))) head(true);
       draw(row);
     }
+    line(y);
     y += 8;
   }
   text(title, left, 37, width - 195, { size: 21, face: serif });
@@ -187,12 +190,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   }
   y += cardHeight + 13;
   const columns = [['Description', width - 130], ['PKR', 130, 'right']];
-  table('Rent and Adjustments', columns, [
-    ...invoice.positive.map(row => [row.title, signed(row.amount)]),
-    ['Total positive amounts', amount(invoice.positiveTotal)],
-    ...invoice.negative.map(row => [row.title, signed(row.amount)]),
-    ['Total negative amounts', amount(invoice.negativeTotal)],
-  ]);
+  table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, signed(row.amount)]));
   fit(38);
   doc.rect(left, y, width, 30).fill(ink);
   text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, color: '#ffffff', face: serif});
