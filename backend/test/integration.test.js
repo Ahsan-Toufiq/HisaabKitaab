@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createHkApi } from '../src/app.js';
 import { invite } from '../src/auth.js';
 import { createPool, transaction } from '../src/db.js';
@@ -45,7 +49,7 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     return data;
   }
   const post = (path, token, body, status = 201, key) => request(path, { token, method: 'POST', body, status, key });
-  const activate = code => post('/activate', undefined, { code, password }, 204);
+  const activate = code => post('/activate', undefined, { code, password, confirmPassword: password }, 204);
   const login = async (workspace, account) => (await post('/login', undefined, { workspace, login: account, password }, 200)).token;
 
   assert.deepEqual(await (await fetch(base + '/api/host')).json(), { host: true });
@@ -61,8 +65,9 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
       VALUES ('Platform tester',$1,'platform') RETURNING id`, [platformLogin]);
     return invite(db, rows[0].id);
   });
+  await post('/activate', undefined, {code, password, confirmPassword: 'wrong'}, 422);
   await activate(code);
-  await post('/activate', undefined, { code, password }, 400);
+  await post('/activate', undefined, { code, password, confirmPassword: password }, 400);
   const platform = await login('', platformLogin);
   await post('/organizations', platform, { adminName: 'Landlord', login: 'owner@example.test' }, 422);
   const first = await post('/organizations', platform, { adminName: '  Landlord  ', login: adminLogin.toUpperCase() });
@@ -78,9 +83,17 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     name: 'Other ' + suffix, slug: otherWorkspace, adminName: 'Landlord', login: otherLogin,
   });
   await post('/organizations', platform, { name: 'Duplicate', slug: otherWorkspace, adminName: 'Landlord', login: adminLogin }, 409);
-  const signInDetails = await post('/activate', undefined, { code: first.code, password, returnSignInDetails: true }, 200);
+  const signInDetails = await post('/activate', undefined, { code: first.code, password, confirmPassword: password, returnSignInDetails: true }, 200);
   assert.deepEqual(signInDetails, { login: adminLogin, workspace: first.workspace });
   await activate(other.code);
+  const otherSession = await login(otherWorkspace, otherLogin);
+  const keeper = await login(otherWorkspace, otherLogin);
+  const next = 'TenChars01';
+  await post('/me/password', keeper, {currentPassword: password, password: next, confirmPassword: 'wrong'}, 422);
+  await post('/me/password', keeper, {currentPassword: 'wrong', password: next, confirmPassword: next}, 403);
+  await post('/me/password', keeper, {currentPassword: password, password: next, confirmPassword: next}, 204);
+  await request('/me', {token: otherSession, status: 401});
+  await post('/me/password', keeper, {currentPassword: next, password, confirmPassword: password}, 204);
   const workspace = first.workspace;
   const admin = (await post('/login', undefined, { portal: 'workspace', login: adminLogin, password }, 200)).token;
   await post('/login', undefined, { portal: 'platform', login: adminLogin, password }, 401);
@@ -128,9 +141,34 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   const reportFebruary=privateReport.rows.find(r=>r.month===month);
   const bill=(await request(prefix+'/ledger?month='+month,{token:aliceToken})).current;
   assert.deepEqual([reportFebruary.rent,reportFebruary.charges,reportFebruary.paid,reportFebruary.balance],[100000,bill.charges,bill.paid,-bill.balance]);
+  await t.test('workspace exports include only authorized business records',async () => {
+    await request('/workspace-export?scope=all',{token:aliceToken,status:403});
+    await request('/workspace-export/catalog',{token:staff,status:403});
+    await request('/workspace-export?scope=sessions',{token:admin,status:422});
+    const response=await fetch(base+'/api/hk/workspace-export?scope=all',{headers:{Authorization:'Bearer '+admin}});
+    assert.equal(response.status,200);
+    const dir=await mkdtemp(join(tmpdir(),'estate-export-test-'));
+    try {
+      const path=join(dir,'all.zip');
+      await writeFile(path,Buffer.from(await response.arrayBuffer()));
+      const tables=execFileSync('unzip',['-Z1',path],{encoding:'utf8'});
+      assert.match(tables,/users\.csv/);
+      assert.doesNotMatch(tables,/sessions|invitations|write_requests/);
+      const users=execFileSync('unzip',['-p',path,'users.csv'],{encoding:'utf8'});
+      assert.ok(users.includes(adminLogin));
+      assert.ok(!users.includes(otherLogin));
+      assert.doesNotMatch(users,/password_hash|argon2/);
+    } finally {await rm(dir,{recursive:true,force:true});}
+  });
   const staffReport=await request(reportPath,{token:staff});
   assert.equal(staffReport.units.length,2);
   assert.ok(staffReport.rows.every(r=>r.held===null));
+  assert.deepEqual(staffReport.depositEvents,[]);
+  await request('/users/'+manager.id,{method:'PATCH',token:admin,body:{active:true,permissions:['billing','deposits']},status:204,key:randomUUID()});
+  const allowedDeposits=await request(reportPath,{token:staff});
+  assert.equal(allowedDeposits.depositsVisible,true);
+  assert.ok(allowedDeposits.rows.every(r=>r.held!==null));
+  await request('/users/'+manager.id,{method:'PATCH',token:admin,body:{active:true,permissions:['billing']},status:204,key:randomUUID()});
   assert.deepEqual((await request(reportPath,{token:outsider})).rows,[]);
   await request(reportPath+'&lease='+bob.id,{token:aliceToken,status:422});
   await request('/leases', { token: aliceToken, status: 403 });

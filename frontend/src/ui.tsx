@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Sear
 import { ApiError, type Invitation, type Page } from './api';
 
 export function Brand() {
-  return <span className="brand"><img src="/brand-mark.png" alt="" /><span>Hisaab Kitaab</span></span>;
+  return <span className="brand"><img src="/estate-journal.png" alt="The Estate Journal" /></span>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
@@ -116,7 +116,7 @@ export function CodeCard({ details, close }: { details: Invitation; close: () =>
   const [copied, setCopied] = useState(false);
   const { code, login } = details;
   const invitation = [
-    'Open Hisaab Kitaab at ' + window.location.origin + ' and select Activate account.',
+    'Open The Estate Journal at ' + window.location.origin + ' and select Activate account.',
     'Username: ' + login,
     'One-time activation code: ' + code,
     'This code expires in 48 hours.',

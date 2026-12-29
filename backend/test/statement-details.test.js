@@ -40,3 +40,9 @@ test('reference consumption determines the rate while only the shared pump enter
   assert.equal(trace.rate,70);
   assert.deepEqual(trace.rows.map(r=>[r.cost,r.share]),[[420000,0],[280000,70000]]);
 });
+
+test('a supplier refund alone adjusts the invoice without marking a tenant payment', () => {
+  const statement = {month:'2026-01',paid:0,balance:-100,supplierCredits:200,activity:[]};
+  assert.deepEqual(settlement(statement,'2026-02-01'),{label:'Closed without payment',date:null});
+  assert.deepEqual(settlement({...statement,balance:0},'2026-02-01'),{label:'Settled',date:null});
+});

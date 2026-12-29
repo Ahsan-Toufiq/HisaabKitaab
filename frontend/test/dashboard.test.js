@@ -41,6 +41,6 @@ test('annual columns reconcile supplier reimbursement, refunds and prior credit'
   const values = Object.fromEntries(report.columns.map((k, i) => [k, report.rows[0][i]]));
   assert.equal(values.Subtotal, 1010);
   assert.equal(values['Net before payment'], 1090);
-  assert.equal(values['Closing balance'], -10);
+  assert.equal(values['Carried Forward'], -10);
   assert.equal(values['Payment mode'], 'Bank');
 });

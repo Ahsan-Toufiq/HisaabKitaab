@@ -16,7 +16,7 @@ export type Part = { label: string; amount: number } & (
 );
 export type Bill = {
   id: string;
-  provider?:string;payer?:string;payerLease?:string;filteredShare?:number|null;
+  reimbursementLabel?:string;provider?:string;payer?:string;payerLease?:string;filteredShare?:number|null;
   previousId?:string;occupiedOnly?:boolean;lastMonth:string|null;recurring:boolean;
   version: number;
   cancelledReason: string | null;

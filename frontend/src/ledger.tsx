@@ -11,7 +11,7 @@ import { amount, BackButton, Dialog, EditForm, Empty, Feedback, Label, MoneyFiel
   PagedFooter, SearchField, useList, value } from './ui';
 
 const statuses = {
-  draft: 'Pending entries', credit: 'In credit', settled: 'Paid', partial: 'Partial payment', carried: 'Carried forward', due: 'Payment due',
+  draft: 'Pending entries', credit: 'Overpaid', settled: 'Paid', partial: 'Partial payment', carried: 'Carried forward', due: 'Payment due',
 };
 
 type Action = 'payment' | 'expenses' | 'adjustment' | 'end' | 'note';
@@ -79,6 +79,9 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const { lease, current, history, note, dueDate, paymentInstructions, overdue, statementMonths } = result.data;
   const months = [...new Set([month, ...(statementMonths ?? history.map(row => row.month))])].sort().reverse();
   const trace=openingBalanceSources(history.slice(1));
+  const payments = current.activity.filter(row => row.kind === 'payment' || row.kind === 'deposit_payment');
+  const adjustments = current.activity.filter(row => row.kind !== 'payment' && row.kind !== 'deposit_payment');
+  const invoiceAmount = current.charges - current.opening - current.supplierCredits - current.adjustments;
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
@@ -95,17 +98,17 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
       </select></Label>
     </div>
     <div className="summary-grid">
-      <div><span>{current.opening < 0 ? 'Prior amount due' : current.opening > 0 ? 'Credit carried forward' : 'Opening balance'}</span><strong>{money(Math.abs(current.opening))}</strong></div>
+      <div><span>Opening Balance</span><strong>{money(-current.opening)}</strong></div>
       <div><span>New charges</span><strong>{money(current.charges)}</strong></div>
       <div><span>Payments</span><strong>{money(current.paid)}</strong></div>
       {!!current.supplierCredits && <div><span>Paid to suppliers</span><strong>{money(current.supplierCredits)}</strong></div>}
-      <div className="balance"><span>{current.balance > 0 ? 'Credit balance' : 'Amount due'} · PKR</span><strong>{money(Math.abs(current.balance))}</strong></div>
+      <div className="balance"><span>Amount Due · PKR</span><strong>{money(-current.balance)}</strong></div>
     </div>
     {history.length > 1 && <details className="balance-history"><summary>How the opening balance was calculated</summary>
       {trace.length ? <>
-        <p>{current.opening<0?'Outstanding from':'Credit from'} {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}.</p>
+        <p>Carried Forward from {monthLabel(trace[0].month)}{trace.length>1 && ' through '+monthLabel(trace[trace.length-1].month)}.</p>
         {trace.map(row=><button key={row.month} className="statement-row trace-month" onClick={()=>setMonth(row.month)}>
-          <span>{monthLabel(row.month)}</span><strong>PKR {money(Math.abs(row.amount))} ↗</strong></button>)}
+          <span>{monthLabel(row.month)}</span><strong>PKR {money(-row.amount)} ↗</strong></button>)}
       </> : <p>The previous month closed with a zero balance.</p>}
     </details>}
     {user.role === 'resident' && <TenancyFinance readOnly id={id} token={session.token} revision={revision} refresh={refresh}/>}
@@ -117,17 +120,20 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </div>
     <PendingEntries ledger={result.data} session={session} done={refresh}/>
     <div className="line-section">
-      <h3><ReceiptText size={17}/> Itemized charges <span>PKR</span></h3>
+      <h3><ReceiptText size={17}/> Rent and Adjustments <span>PKR</span></h3>
       {current.items.length ? current.items.map((line, index) => <div className="statement-row" key={index}>
         <span>{line.title}{line.kind==='refund' && <small>Tenant refund</small>}{line.kind === 'shared' && <small>Shared expense</small>}</span><strong>{money(line.amount)}</strong>
       </div>) : <p className="quiet">No new charges in this period.</p>}
+      {adjustments.map((row,i)=><div className="statement-row" key={i}><span>{row.note || 'Balance adjustment'}</span><strong>{money(-row.amount)}</strong></div>)}
+      <div className="statement-row"><strong>Invoice Amount</strong><strong>{money(invoiceAmount)}</strong></div>
     </div>
     <div className="line-section">
-      <h3>Payments and adjustments <span>PKR</span></h3>
-      {current.activity.length > 0 ? current.activity.map((row, index) => <div className="statement-row" key={index}>
-        <span>{row.kind==='deposit_credit'?'Held deposit applied':row.kind==='deposit_payment'?'Deposit received':row.kind === 'payment' ? 'Payment received' : row.kind === 'supplier_credit' ? 'Paid directly to supplier' : 'Balance adjustment'}
-          <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small>{row.applications?.some(a=>a.month!==month) && row.applications.map(a=><small key={a.month??'advance'}>{a.month?monthLabel(a.month):'Advance credit'} · PKR {money(a.amount)}</small>)}</span><strong>{money(row.amount)}</strong>
+      <h3>Payments <span>PKR</span></h3>
+      {payments.length > 0 ? payments.map((row, index) => <div className="statement-row" key={index}>
+        <span>{row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'}
+          <small>{[row.received_on, row.note].filter(Boolean).join(' · ')}</small></span><strong>{money(row.amount)}</strong>
       </div>) : <p className="quiet">No payment activity this month.</p>}
+      <div className="statement-row"><strong>Carried Forward</strong><strong>{money(-current.balance)}</strong></div>
     </div>
     {paymentInstructions && <section className="line-section">
       <h3>Payment instructions</h3>

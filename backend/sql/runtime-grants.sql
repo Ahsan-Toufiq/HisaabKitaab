@@ -22,3 +22,4 @@ GRANT UPDATE(provider) ON hisaab_kitaab.shared_bills TO hk_runtime;
 GRANT UPDATE(provider,payer,payer_lease) ON hisaab_kitaab.utility_schedules,hisaab_kitaab.utility_revisions TO hk_runtime;
 GRANT UPDATE(uploaded_at,valid_from,valid_until,remind_days) ON hisaab_kitaab.identity_files TO hk_runtime;
 GRANT UPDATE(amount) ON hisaab_kitaab.unit_rent_terms TO hk_runtime;
+GRANT UPDATE(reimbursement_label) ON hisaab_kitaab.utility_schedules,hisaab_kitaab.utility_revisions TO hk_runtime;

@@ -93,7 +93,7 @@ export function calculateLedger({ lease, terms, rules, entries, expenses, moveme
     if (!Number.isSafeInteger(balance)) throw new Error('Ledger exceeds supported balance range.');
     const status = missing.length || earlierMissing ? 'draft'
       : balance > 0 ? 'credit' : balance === 0 ? 'settled'
-        : (paid || supplierCredits) ? 'partial' : opening < 0 ? 'carried' : 'due';
+        : paid ? 'partial' : opening < 0 ? 'carried' : 'due';
     history.push({ month, opening, charges, paid, supplierCredits, adjustments, balance, status, items, missing, awaiting, deposit:posted.deposit, earlierMissing, activity });
     earlierMissing += missing.length;
   }

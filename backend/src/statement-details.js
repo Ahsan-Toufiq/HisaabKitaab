@@ -3,9 +3,9 @@ import { allocate } from './billing.js';
 import { required } from './errors.js';
 
 export function settlement(statement, today, dueDate = null) {
-  const { balance, paid, supplierCredits, month } = statement;
+  const { balance, paid, month } = statement;
   if (statement.status === 'draft' && balance >= 0) return { label: 'Pending entries', date: null };
-  const paidAny = paid + supplierCredits > 0;
+  const paidAny = paid > 0;
   if (balance < 0)
     return {
       label: paidAny
@@ -15,17 +15,17 @@ export function settlement(statement, today, dueDate = null) {
           : 'Amount due',
       date: paidAny
         ? statement.activity
-            .filter((x) => ['payment', 'deposit_payment', 'supplier_credit'].includes(x.kind))
+            .filter((x) => ['payment', 'deposit_payment'].includes(x.kind))
             .map((x) => x.received_on)
             .sort()
             .at(-1)
         : null,
     };
-  const needed = paid + supplierCredits - balance;
-  if (!paidAny || needed <= 0) return { label: balance > 0 ? 'Credit balance' : 'Settled', date: null };
+  const needed = paid - balance;
+  if (!paidAny || needed <= 0) return { label: 'Settled', date: null };
   let received = 0;
   for (const p of statement.activity
-    .filter((x) => ['payment', 'deposit_payment', 'supplier_credit'].includes(x.kind))
+    .filter((x) => ['payment', 'deposit_payment'].includes(x.kind))
     .sort((a, b) => a.received_on.localeCompare(b.received_on))) {
     received += p.amount;
     if (received >= needed) return { label: 'Paid', date: p.received_on };
@@ -68,6 +68,7 @@ export async function statementDetails(db, org, lease, period) {
 export function meterBreakdown(part, unit) {
   const { consuming, amounts: portions } = meterBuckets(part);
   const usage = consuming.reduce((sum, [, bucket]) => sum + bucket.remaining, 0) / 1000;
+  const netUsage = new Map(consuming.map(([id,bucket]) => [id,bucket.remaining]));
   const rows = part.meters.map((meter) => {
     const cost = portions.get(meter.id) ?? 0;
     const weights = meter.targets.map((t) => ({
@@ -80,7 +81,7 @@ export function meterBreakdown(part, unit) {
         ? target.weight / 100 + '%'
         : '1 of ' + weights.length
       : '—';
-    return { meter, cost, fraction, share: target ? allocate(cost, weights).get(unit) : 0 };
+    return { meter, used: netUsage.get(meter.id) ?? 0, cost, fraction, share: target ? allocate(cost, weights).get(unit) : 0 };
   });
   return { usage, rate: usage ? part.amount / 100 / usage : 0, rows };
 }

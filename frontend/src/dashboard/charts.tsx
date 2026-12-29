@@ -100,11 +100,11 @@ export function BalanceChart({
   const title = useId(),
     high = Math.max(100, ...points.map((p) => Math.max(p.outstanding, p.credit)));
   const x = (i: number) => (points.length === 1 ? 325 : 54 + i * (576 / Math.max(1, points.length - 1)));
-  const y = (v: number) => 155 - (v / high) * 130;
+  const y = (v: number) => 89 - (v / high) * 64;
   return (
     <svg className="ins-trend" viewBox="0 0 655 190" role="img" aria-labelledby={title}>
-      <title id={title}>Outstanding balances and advance credit by statement month in PKR</title>
-      {[0, high / 2, high].map((v) => (
+      <title id={title}>Amount Due by statement month for owing and overpaid accounts, in PKR</title>
+      {[-high, 0, high].map((v) => (
         <g key={v}>
           <text x="45" y={y(v) + 4} textAnchor="end">
             {new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v / 100)}
@@ -115,15 +115,15 @@ export function BalanceChart({
       {(['outstanding', 'credit'] as const).map((key, k) => (
         <g key={key}>
           <polyline
-            points={points.map((p, i) => x(i) + ',' + y(p[key])).join(' ')}
+            points={points.map((p, i) => x(i) + ',' + y(k ? -p[key] : p[key])).join(' ')}
             fill="none"
             stroke={k ? '#ad7835' : '#326d8a'}
             strokeWidth="3"
           />
           {points.map((p, i) => (
-            <circle key={p.month} cx={x(i)} cy={y(p[key])} r="3.5" fill={k ? '#ad7835' : '#326d8a'}>
+            <circle key={p.month} cx={x(i)} cy={y(k ? -p[key] : p[key])} r="3.5" fill={k ? '#ad7835' : '#326d8a'}>
               <title>
-                {monthName(p.month)} · {key} {amount(p[key])} PKR
+                {monthName(p.month)} · {k ? 'Overpaid' : 'Owing'} {amount(k ? -p[key] : p[key])} PKR
               </title>
             </circle>
           ))}

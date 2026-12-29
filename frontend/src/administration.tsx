@@ -8,6 +8,7 @@ import { CodeCard, Dialog, EditForm, Empty, Feedback, Label, PagedFooter, Search
 const abilities: { key: Ability; title: string }[] = [
   { key: 'billing', title: 'Enter monthly charges and expenses' },
   { key: 'payments', title: 'Record tenant payments' },
+  { key: 'deposits', title: 'View dashboard deposit history' },
   { key: 'invoices', title: 'Download PDF statements' },
 ];
 
@@ -125,6 +126,7 @@ const eventLabels: Record<string, string> = {
   'charge.created': 'Recurring charge created', 'charge.ended': 'Charge end date set',
   'expense.entry_saved': 'Monthly variable charge saved', 'expenses.added': 'One-time expenses added',
   'ledger.payment': 'Payment recorded', 'ledger.adjustment': 'Balance adjusted',
+  'workspace.exported': 'Workspace data exported',
   'user.invited': 'Account invited', 'user.updated': 'Account access changed', 'user.reinvited': 'New activation code issued',
 };
 
@@ -132,7 +134,7 @@ function ArchivedInvoice({ event, token }: { event: Audit; token: string }) {
   const { documentId, month, resident, unit, provisional } = event.details;
   return <div><p>{String(resident)} · Unit {String(unit)} · {String(month)}{provisional === true && ' · Provisional'}</p>
     <PdfDownload path={'/documents/' + documentId} token={token} label="Download issued PDF"
-      filename={'hisaab-kitaab-' + month + '-' + documentId + '.pdf'}/></div>;
+      filename={'estate-journal-' + month + '-' + documentId + '.pdf'}/></div>;
 }
 
 export function AuditLog({ session, revision, refresh }: ScreenProps) {

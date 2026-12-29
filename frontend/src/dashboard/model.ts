@@ -98,8 +98,8 @@ export function buildReportModel(
   });
   const historyTable = table(
     'Balance history',
-    ['Month', 'Outstanding PKR', 'Credit PKR'],
-    history.map((p) => [p.month, decimal(p.outstanding), decimal(p.credit)]),
+    ['Month', 'Amount Due (owing accounts)', 'Amount Due (overpaid accounts)'],
+    history.map((p) => [p.month, decimal(p.outstanding), decimal(-p.credit)]),
   );
   const breakdown = table(
     'Charges and credits',
@@ -119,13 +119,12 @@ export function buildReportModel(
   );
   const balanceTable = table(
     'Closing balances',
-    ['Tenant', 'Property', 'Unit', 'Due PKR', 'Credit PKR', 'Status'],
+    ['Tenant', 'Property', 'Unit', 'Amount Due PKR', 'Status'],
     balances.map((r) => [
       nameFor(r),
       unitFor(r).property,
       unitFor(r).label,
-      decimal(Math.max(0, r.balance)),
-      decimal(Math.max(0, -r.balance)),
+      decimal(r.balance),
       r.status,
     ]),
   );
@@ -151,10 +150,10 @@ export function buildReportModel(
       ['Tenant', lease ? leasesById.get(lease)!.resident : resident ? (sub ?? '') : 'All'],
       ['Billed PKR', decimal(charges)],
       ['Received PKR', decimal(paid)],
-      ['Outstanding PKR', decimal(end.outstanding)],
-      ['Credit PKR', decimal(end.credit)],
+      ['Amount Due (owing accounts)', decimal(end.outstanding)],
+      ['Amount Due (overpaid accounts)', decimal(-end.credit)],
       ['Overdue PKR', decimal(end.overdue)],
-      ...(end.held !== null && role !== 'manager' ? [['Deposit held PKR', decimal(end.held)]] : []),
+      ...(end.held !== null && (report.depositsVisible ?? role !== 'manager') ? [['Deposit held PKR', decimal(end.held)]] : []),
       ['Provisional statements', provisional],
       ...(occupancyVisible
         ? [

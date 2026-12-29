@@ -23,8 +23,12 @@ export async function ledgerInputs(db, org, month, leases) {
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT kind, amount, month::text, note, received_on::text, created_at,method
     FROM hisaab_kitaab.movements WHERE org_id=l.org_id AND lease_id=l.id AND month<=$2::date
     UNION ALL SELECT 'supplier_credit',s.amount,date_trunc('month',s.paid_on)::date::text,
-      concat_ws(' · ',b.title,nullif(s.note,'')),s.paid_on::text,s.created_at,''
+      concat_ws(' · ',coalesce(nullif(coalesce(rev.reimbursement_label,sc.reimbursement_label),''), b.title || ' reimbursement'),nullif(s.note,'')),s.paid_on::text,s.created_at,''
       FROM hisaab_kitaab.supplier_payments s JOIN hisaab_kitaab.shared_bills b ON b.org_id=s.org_id AND b.id=s.bill_id
+      LEFT JOIN hisaab_kitaab.utility_schedules sc ON sc.org_id=b.org_id AND sc.series_id=b.series_id AND sc.property_id=b.property_id
+      LEFT JOIN LATERAL (SELECT reimbursement_label FROM hisaab_kitaab.utility_revisions
+        WHERE org_id=b.org_id AND property_id=b.property_id AND series_id=b.series_id AND effective_month<=b.month
+        ORDER BY effective_month DESC LIMIT 1) rev ON true
       WHERE s.org_id=l.org_id AND s.lease_id=l.id AND s.void_reason IS NULL AND s.paid_on<($2::date+interval '1 month')
     ORDER BY month,created_at,note) q) AS movements,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT sc.series_id AS id, 'utility' AS kind,to_char(period,'YYYY-MM') AS month,CASE WHEN rev.effective_month>=coalesce(source.month,'1900-01-01') THEN rev.title ELSE coalesce(source.title,sc.title) END AS title FROM hisaab_kitaab.utility_schedules sc

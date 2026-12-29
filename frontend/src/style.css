@@ -312,3 +312,11 @@ dialog::backdrop { background: #16203378; }
 .deposit-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: .8rem; padding: .8rem 0; }
 .deposit-totals dd,.rent-history dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rent-history > div { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; padding: .4rem 0; }
+
+.brand img {width:156px;height:auto;max-width:36vw;}
+button.avatar {border:0;}
+.cover-center h1 {font-size:clamp(52px,6vw,100px);line-height:.95;}
+
+.workspace-export {padding:1.25rem;border-bottom:1px solid var(--rule);background:var(--paper)}
+.workspace-export p {color:var(--ink-soft);margin:.3rem 0 .7rem;}
+.workspace-export form {max-width:30rem;}

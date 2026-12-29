@@ -4,7 +4,7 @@ export const uuid = z.uuid();
 export const month = z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/, 'Use a month between 2000 and 2099.');
 export const date = z.iso.date().refine(value => value.startsWith('20'), 'Enter a date between 2000 and 2099.');
 export const cents = z.number().int().min(0).max(9999999999);
-export const password = z.string().min(12).max(128);
+export const password = z.string().min(10).max(128);
 const normalizedLogin = z.string().trim().toLowerCase();
 export const username = normalizedLogin.regex(/^[a-z0-9][a-z0-9_.-]{1,119}$/,
   'Use 2–120 characters. Start with a letter or number and use only letters, numbers, periods, underscores, or hyphens.');
@@ -20,7 +20,7 @@ export const propertyFields = z.object({
   paymentInstructions: note.optional(),
 });
 export const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/, 'Enter your workspace code, for example orchard-properties-a1b2c3d4.');
-export const permissions = z.array(z.enum(['billing', 'payments', 'invoices'])).max(3).transform(values => [...new Set(values)]);
+export const permissions = z.array(z.enum(['billing', 'payments', 'invoices', 'deposits'])).max(4).transform(values => [...new Set(values)]);
 export const paging = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   q: z.string().trim().max(120).default(''),

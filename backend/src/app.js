@@ -12,6 +12,7 @@ import { renderInvoice } from './invoice.js';
 import { loadLedger } from './ledger-repository.js';
 import { registerPlatform } from './platform.js';
 import { registerWorkspace } from './workspace.js';
+import { registerWorkspaceExport } from './workspace-export.js';
 import { registerDashboard } from './dashboard.js';
 import { month, uuid } from './validation.js';
 
@@ -49,6 +50,7 @@ export function createHkApi({
   registerPlatform(router, pool);
   registerWorkspace(router, pool);
   registerDashboard(router, pool);
+  registerWorkspaceExport(router, pool);
 
   async function bill(req, pdf = false) {
     requireAccess(req.user, req.user.role === 'resident' ? 'resident' : pdf ? 'invoices' : 'read');

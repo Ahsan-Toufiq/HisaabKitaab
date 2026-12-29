@@ -8,7 +8,7 @@ const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maxim
 const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dueDates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
-const amount = (value) => amounts.format(value / 100);
+const amount = (value) => amounts.format((value || 0) / 100);
 
 const ink = '#202c42';
 const muted = '#526077';
@@ -16,6 +16,23 @@ const brass = '#a68148';
 const paper = '#f7f4ed';
 const rule = '#ded9ce';
 const softBlue = '#eef1f6';
+
+export function invoiceAmounts(current) {
+  const lines = [{title: 'Opening Balance', amount: -current.opening}, ...current.items];
+  const receipts = [];
+  for (const row of current.activity) {
+    if (['payment', 'deposit_payment'].includes(row.kind)) receipts.push(row);
+    else lines.push({
+      title: row.note || (row.kind === 'supplier_credit' ? 'Supplier reimbursement' : 'Balance adjustment'),
+      amount: -row.amount,
+    });
+  }
+  const positive = lines.filter(row => row.amount >= 0);
+  const negative = lines.filter(row => row.amount < 0);
+  const total = rows => rows.reduce((sum, row) => sum + row.amount, 0);
+  const positiveTotal = total(positive), negativeTotal = total(negative);
+  return {positive, negative, positiveTotal, negativeTotal, subtotal: positiveTotal + negativeTotal, receipts};
+}
 
 export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details, stamp }) {
   const provisional = current.status === 'draft';
@@ -134,21 +151,22 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     ['Address', lease.address],
   ]);
   y = Math.max(tenantEnd, propertyEnd) + 8;
-  const balanceTitle = current.balance > 0 ? 'Credit carried forward' : 'Amount due';
+  const invoice = invoiceAmounts(current);
+  const balanceTitle = 'Invoice Amount';
   const closed = stamp?.label === 'Closed without payment';
   const cardHeight = closed ? 76 : 52;
   doc.rect(left, y, width, cardHeight).fill(paper);
   doc.rect(left, y, 3, cardHeight).fill(brass);
   label((provisional ? 'Provisional · ' : '') + balanceTitle, left + 12, y + 5, 185);
-  text('PKR ' + amount(Math.abs(current.balance)), left + 12, y + 19, width * 0.55, {
+  text('PKR ' + amount(invoice.subtotal), left + 12, y + 19, width * 0.55, {
     size: 22,
     face: serif,
   });
   label('Due date  ' + displayValue(dateLabel(dueDate)), closed ? left + 12 : left + width * 0.45, y + (closed ? 48 : 32), closed ? width * 0.45 : width * 0.25);
   if (stamp && !['Unpaid','Amount due'].includes(stamp.label)) {
-    const color = ({Paid:'#146238','Partially paid':'#795400','Closed without payment':'#a02432'})[stamp.label] ?? ink;
-    const fill = ({Paid:'#e6f4eb','Partially paid':'#fff1aa','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
-    const seal = stamp.label.toUpperCase();
+    const color = ({Paid:'#146238','Partially paid':'#146238','Closed without payment':'#a02432'})[stamp.label] ?? ink;
+    const fill = ({Paid:'#e6f4eb','Partially paid':'#e6f4eb','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
+    const seal = stamp.label === 'Partially paid' ? 'PAID' : stamp.label.toUpperCase();
     const w = closed ? 208 : 127,
       x = right - w - 12,
       top = y + 6,
@@ -168,52 +186,27 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     doc.restore();
   }
   y += cardHeight + 13;
-  table(
-    'Rent and charges',
-    [
-      ['Description', width - 160],
-      ['Entry', 81],
-      ['PKR', 79, 'right'],
-    ],
-    [
-      ...(current.opening
-        ? [['Opening balance', current.opening < 0 ? 'Arrears' : 'Credit', signed(-current.opening)]]
-        : []),
-      ...current.items.map((i) => [
-        i.title,
-        i.amount < 0 ? 'Refund' : i.kind === 'shared' ? 'Utility share' : 'Charge',
-        signed(i.amount),
-      ]),
-      ['Subtotal before payments', '', '= ' + amount(current.charges - current.opening)],
-    ],
-  );
-  table(
-    'Payments and adjustments',
-    [
-      ['Date', 65],
-      ['Transaction', 110],
-      ['Method', 85],
-      ['Reference or note', width - 340],
-      ['PKR', 80, 'right'],
-    ],
-    current.activity.map((m) => [
-      dateLabel(m.received_on),
-      m.kind === 'payment'
-        ? 'Payment received'
-        : m.kind === 'supplier_credit'
-          ? 'Supplier reimbursement'
-          : m.kind==='deposit_payment' ? 'Deposit received' : m.kind==='deposit_credit' ? 'Deposit credit' : 'Balance adjustment',
-      m.method,
-      [m.note, ...(m.applications?.length && m.applications.some(a=>a.month!==current.month) ?
-        m.applications.map(a=>(a.month ? periods.format(new Date(a.month+'-01T00:00:00Z')) : 'Advance credit')+' · '+amount(a.amount)) : [])].filter(Boolean).join('\n'),
-      signed(-m.amount),
-    ]),
-  );
-  fit(35);
+  const columns = [['Description', width - 130], ['PKR', 130, 'right']];
+  table('Rent and Adjustments', columns, [
+    ...invoice.positive.map(row => [row.title, signed(row.amount)]),
+    ['Total positive amounts', amount(invoice.positiveTotal)],
+    ...invoice.negative.map(row => [row.title, signed(row.amount)]),
+    ['Total negative amounts', amount(invoice.negativeTotal)],
+  ]);
+  fit(38);
+  doc.rect(left, y, width, 30).fill(ink);
+  text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, color: '#ffffff', face: serif});
+  text('PKR ' + amount(invoice.subtotal), right - 165, y + 5, 155, {size: 15, color: '#ffffff', align: 'right'});
+  y += 40;
+  table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
+    ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), amount(row.amount)]),
+    ['', '', 'Total payments', amount(current.paid)],
+  ]);
+  fit(34);
   line(y, ink);
-  text('=  ' + balanceTitle, left + 6, y + 4, width - 150, { size: 11 });
-  text('PKR ' + amount(Math.abs(current.balance)), right - 150, y + 4, 144, { size: 11, align: 'right' });
-  y += 28;
+  text('Carried Forward', left + 6, y + 4, width - 155, {size: 12});
+  text('PKR ' + amount(invoice.subtotal - current.paid), right - 155, y + 4, 149, {size: 12, align: 'right'});
+  y += 30;
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
     for (const part of bill.parts) {
@@ -238,26 +231,31 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
         continue;
       }
       const { usage, rate, rows } = meterBreakdown(part, lease.unit_id);
+      const commonDate = key => {
+        const first = rows[0]?.meter[key];
+        return first && rows.every(({meter}) => meter[key] === first) ? dateLabel(first) : '';
+      };
+      const opened = commonDate('openedOn'), closedOn = commonDate('closedOn');
       table(
         bill.title +
-          ' · meter readings' +
+          ' · meter readings' + (opened && opened === closedOn ? ' · ' + opened : '') +
           (bill.service_start && bill.service_start !== bill.month
             ? ' (' + bill.service_start.slice(0, 7) + ' – ' + bill.month.slice(0, 7) + ')'
             : ''),
         [
           ['Meter', width - 324],
-          ['Previous', 88],
-          ['Current', 88],
-          ['Used', 60, 'right'],
+          ['Previous' + (opened && opened !== closedOn ? '\n' + opened : ''), 88],
+          ['Current' + (closedOn && opened !== closedOn ? '\n' + closedOn : ''), 88],
+          [part.meters.some(m => m.parent) ? 'Net used¹' : 'Used', 60, 'right'],
           [part.meters.some((m) => m.parent) ? 'Net cost¹ (PKR)' : 'Cost (PKR)', 88, 'right'],
         ],
-        rows.map(({ meter: m, cost }) => [
+        [...rows.map(({ meter: m, used, cost }) => [
           m.label,
-          [reading(m.opening), dateLabel(m.openedOn)].filter(Boolean).join('\n'),
-          [reading(m.closing), dateLabel(m.closedOn)].filter(Boolean).join('\n'),
-          reading(m.closing - m.opening),
+          [reading(m.opening), opened ? '' : dateLabel(m.openedOn)].filter(Boolean).join('\n'),
+          [reading(m.closing), closedOn ? '' : dateLabel(m.closedOn)].filter(Boolean).join('\n'),
+          reading(used),
           amount(cost),
-        ]),
+        ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', reading(Math.round(usage * 1000)), amount(rows.reduce((sum, row) => sum + row.cost, 0))]],
       );
       fit(42);
       y =
@@ -268,7 +266,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
             '     ÷  ' +
             usage.toLocaleString('en-GB', { maximumFractionDigits: 3 }) +
             ' units    =    PKR ' +
-            rate.toLocaleString('en-GB', { maximumFractionDigits: 6 }) +
+            rate.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
             ' per unit',
           left + 5,
           y,
@@ -278,7 +276,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       if (part.meters.some((m) => m.parent))
         y =
           text(
-            '¹ Parent meter costs use the units left after subtracting connected sub-meters.',
+            '¹ Parent usage and cost exclude units measured by connected sub-meters.',
             left + 5,
             y,
             width - 10,

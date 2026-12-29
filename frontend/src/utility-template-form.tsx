@@ -53,7 +53,7 @@ export function UtilityTemplateForm({
           {
             propertyId: property,
             title,
-            provider: value(f, 'provider'),
+            provider: value(f, 'provider'), reimbursementLabel: value(f,'reimbursementLabel'),
             payer: payer || null,
             payerLease: lease || null,
             start: value(f, 'start'),
@@ -77,6 +77,7 @@ export function UtilityTemplateForm({
       <Label title="Provider (optional)">
         <input name="provider" maxLength={120} defaultValue={initial?.provider} />
       </Label>
+      <Label title="Reimbursement description (optional)"><input name="reimbursementLabel" maxLength={120} defaultValue={initial?.reimbursementLabel} placeholder="Supplier reimbursement"/></Label>
       {initial ? (
         <p>{initial.property}</p>
       ) : (

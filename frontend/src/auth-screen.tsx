@@ -11,13 +11,13 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
   const matchingDetails = details && (details.workspace === null) === platform ? details : undefined;
 
   return <main className="entrance">
-    <section className="entrance-art" aria-label="Hisaab Kitaab">
+    <section className="entrance-art" aria-label="The Estate Journal">
       <div className="cover-frame">
-        <div className="cover-top"><span className="cover-rule"/><span lang="ur" dir="rtl">حساب کتاب</span><span className="cover-rule"/></div>
+        <div className="cover-top"><span className="cover-rule"/><span>The property ledger</span><span className="cover-rule"/></div>
         <div className="cover-center">
           <div className="imprint"><img src="/brand-mark.png" alt=""/></div>
-          <h1>Hisaab <span className="cover-title-line">Kitaab<b>.</b></span></h1>
-          <div className="cover-caption">The property ledger</div>
+          <h1>The Estate <span className="cover-title-line">Journal</span></h1>
+
         </div>
         <div className="cover-bottom"><span>Rent <i/> Utilities <i/> Balances</span><BookKey size={19} aria-hidden/></div>
       </div>
@@ -33,8 +33,9 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
         {activated && mode === 'login' && <div className="notice success" role="status">Account activated. {details && !matchingDetails ? 'Use the sign-in page for your account.' : 'You can sign in now.'}</div>}
         <EditForm label={mode === 'login' ? 'Sign in' : 'Activate account'} submit={async form => {
           if (mode === 'activate') {
+            if (form.get('password') !== form.get('confirmPassword')) throw new Error('The passwords must match.');
             const signIn = await save<SignInDetails | undefined>('/activate', '', 'POST', {
-              code: value(form, 'code'), password: form.get('password'), returnSignInDetails: true,
+              code: value(form, 'code'), password: form.get('password'), confirmPassword: form.get('confirmPassword'), returnSignInDetails: true,
             });
             setDetails(signIn);
             setActivated(true); setMode('login'); setVisible(false);
@@ -50,13 +51,14 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
                 autoCapitalize="none" spellCheck={false} maxLength={120} required/></Label>
             </>}
           <div className="password-wrap">
-            <Label title="Password" hint={mode === 'activate' ? 'Use at least 12 characters.' : undefined}>
+            <Label title="Password" hint={mode === 'activate' ? 'Use at least 10 characters.' : undefined}>
               <input name="password" type={visible ? 'text' : 'password'} autoComplete={mode === 'activate' ? 'new-password' : 'current-password'}
-                minLength={mode === 'activate' ? 12 : undefined} maxLength={128} required/>
+                minLength={mode === 'activate' ? 10 : undefined} maxLength={128} required/>
             </Label>
             <button type="button" className="icon-button password-toggle" onClick={() => setVisible(!visible)}
               aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
           </div>
+          {mode === 'activate' && <Label title="Confirm password"><input name="confirmPassword" type={visible ? 'text' : 'password'} autoComplete="new-password" minLength={10} maxLength={128} required/></Label>}
         </EditForm>
         {mode === 'login' ? <div className="first-time">
           <span>First time signing in?</span>
@@ -68,7 +70,7 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
       <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace</footer>
     </section>
     <div className="opening-cover" aria-hidden="true"><div className="jacket-face">
-      <img src="/brand-mark.png" alt=""/><span>Hisaab Kitaab</span><small lang="ur" dir="rtl">حساب کتاب</small>
+      <img src="/brand-mark.png" alt=""/><span>The Estate Journal</span>
     </div><div className="jacket-endpaper"/></div>
   </main>;
 }

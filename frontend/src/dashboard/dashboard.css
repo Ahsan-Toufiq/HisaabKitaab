@@ -479,3 +479,26 @@
   .ins-grid:has([data-print-target]) > :not([data-print-target]) {display:none!important}
   [data-print-target] .ins-print-scope {display:block}
 }
+
+.deposit-disclosure {border-top:1px solid #d4ded9;}
+.deposit-disclosure summary {cursor:pointer;padding:.8rem .3rem;font-weight:600;}
+.deposit-disclosure summary strong {float:right;font-variant-numeric:tabular-nums;}
+.deposit-disclosure summary small {display:inline;margin-left:.7rem;color:#50685e;}
+
+@media print {
+  @page {size:A4 landscape;margin:10mm;}
+  body:has(.ins-dashboard), .workspace:has(.ins-dashboard) {width:100%;min-width:0;}
+  .workspace:has(.ins-dashboard) :is(.workspace-main,.book-shell,.page-turn,.ins-dashboard,.ins-report,.ins-grid,.ins-panel,.ins-scroll) {
+    box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:auto;overflow:visible;
+  }
+  .ins-panel table {width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;}
+  .ins-panel :is(th,td) {font-size:8.5pt;padding:1.4mm;white-space:normal;overflow-wrap:anywhere;}
+  .ins-panel tr {break-inside:avoid;}
+  .ins-panel .ins-pager {display:none;}
+  .ins-panel {padding:2mm;}
+  .deposit-disclosure {break-inside:auto;}
+  .deposit-disclosure::details-content {display:block;content-visibility:visible;}
+}
+@media print {
+  .workspace:has(.ins-dashboard), .workspace:has(.ins-dashboard) .workspace-main {min-height:0;}
+}

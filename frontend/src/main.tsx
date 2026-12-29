@@ -11,6 +11,8 @@ import { Billing } from './billing-screen';
 import { Dashboard } from './dashboard/dashboard';
 import { Ledgers } from './ledger';
 import { Properties } from './properties';
+import { WorkspaceExport } from './workspace-export';
+import { ChangePassword } from './change-password';
 import { Brand } from './ui';
 
 const tabs = [
@@ -19,7 +21,7 @@ const tabs = [
   { id: 'billing', label: 'Billing desk', icon: ReceiptText },
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'accounts', label: 'Access', icon: Users },
-  { id: 'audit', label: 'Activity log', icon: ClipboardList },
+  { id: 'audit', label: 'Logs & exports', icon: ClipboardList },
 ] as const;
 
 function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
@@ -27,6 +29,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(user.role === 'platform' ? 'accounts' : 'dashboard');
   const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [ledgerLease,setLedgerLease]=useState<string>();
   const [toast, notify] = useState('');
@@ -47,7 +50,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   return <div className="workspace">
     <header className="workspace-header">
       <div className="workspace-brand"><Brand/><span className="workspace-divider"/><span className="organization">{user.organization || 'Platform administration'}</span></div>
-      <div className="profile"><span className="avatar">{initials(user.name)}</span><div><strong>{user.name}</strong>
+      <div className="profile"><button className="avatar" type="button" aria-label="Profile – change password" title="Change password" onClick={() => setPasswordOpen(true)}>{initials(user.name)}</button><div><strong>{user.name}</strong>
         <small>{({ admin: 'Landlord', manager: 'Property manager', resident: 'Resident', platform: 'Platform owner' })[user.role]}</small></div>
         <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => {
           logout(); void api('/logout', token, { method: 'POST' }).catch(() => {});
@@ -81,11 +84,12 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           {tab === 'billing' && <Billing {...props}/>}
           {tab === 'properties' && <Properties {...props}/>}
           {tab === 'accounts' && <Accounts {...props}/>}
-          {tab === 'audit' && <AuditLog {...props}/>}
+          {tab === 'audit' && <><WorkspaceExport token={token}/><AuditLog {...props}/></>}
         </div>
       </div>
-      <footer className="workspace-footer"><span>Hisaab Kitaab <span lang="ur" dir="rtl">حساب کتاب</span></span>{!platform && tab !== 'dashboard' && <span>{monthLabel(period)} · PKR</span>}</footer>
+      <footer className="workspace-footer"><span>The Estate Journal</span>{!platform && tab !== 'dashboard' && <span>{monthLabel(period)} · PKR</span>}</footer>
     </main>
+    {passwordOpen && <ChangePassword token={token} close={()=>setPasswordOpen(false)} done={()=>{setPasswordOpen(false);notify("Password changed.");}}/>}
     {toast && <div className="toast" role="status"><Check size={17}/>{toast}</div>}
   </div>;
 }

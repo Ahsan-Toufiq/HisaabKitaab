@@ -1,4 +1,4 @@
-# Hisaab Kitaab · حساب کتاب
+# The Estate Journal
 
 A property ledger for rent, utilities, payments, and resident statements. The SPA lives in `frontend/`. The backend package in `backend/` can run locally or mount under `/api/hk` inside an existing Node service.
 

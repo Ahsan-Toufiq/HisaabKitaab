@@ -7,7 +7,7 @@ export type CollectionFilters = typeof emptyFilters;
 
 const statuses = {
   all: 'All statuses', due: 'Amount due', unpaid: 'Unpaid', partial: 'Partially paid',
-  paid: 'Paid in full', credit: 'In credit', draft: 'Pending entries',
+  paid: 'Paid in full', credit: 'Overpaid', draft: 'Pending entries',
 };
 
 export function LedgerFilters({ filters, change, token, revision,scopeOnly=false }: {

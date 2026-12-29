@@ -32,7 +32,23 @@ test('individually named meters inform the rate and only billed shares appear in
   const [readings, allocation]=text.split('Your utility allocation');
   assert.match(readings,/Gas · meter readings/);
   assert.match(readings,/Private reference/);
-  assert.match(readings,/70 per unit/);
+  assert.match(readings,/70\.00 per unit/);
   assert.doesNotMatch(allocation,/Private reference|Rate calculation only/);
   assert.match(allocation,/Kitchen meter/);
+});
+
+test('the headline, grouped adjustments and payment total reconcile to a signed carry',async()=>{
+  const current={month:'2026-12',status:'credit',opening:20000,paid:90000,balance:20000,
+    items:[{title:'Rent',amount:100000}],activity:[
+      {kind:'supplier_credit',note:'Motor reimbursement',amount:10000},
+      {kind:'payment',amount:90000,received_on:'2026-12-18'}]};
+  const pdf=await renderInvoice({lease:{resident:'Tenant',property:'Building',label:'3'},current,
+    stamp:{label:'Partially paid',date:'2026-12-18'}});
+  const text=execFileSync('pdftotext',['-layout','-','-'],{input:pdf,encoding:'utf8'}).replace(/ +/g,' ');
+  assert.match(text,/Invoice Amount PKR 700.00/);
+  assert.match(text,/Total negative amounts -300.00/);
+  assert.match(text,/Total payments 900.00/);
+  assert.match(text,/Carried Forward PKR -200.00/);
+  assert.match(text,/PAID/);
+  assert.doesNotMatch(text,/PARTIALLY|Advance credit/);
 });

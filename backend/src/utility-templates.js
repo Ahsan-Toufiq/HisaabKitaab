@@ -33,6 +33,7 @@ const template = z
 export function registerTemplates(router, pool, mutation) {
   const fields = z.object({
     title: name,
+    reimbursementLabel: z.string().trim().max(120).default(''),
     provider: z.string().trim().max(120).default(''),
     payer: z.enum(['landlord', 'manager', 'tenant']).nullable().default(null),
     payerLease: uuid.nullable().default(null),
@@ -106,8 +107,8 @@ export function registerTemplates(router, pool, mutation) {
           'Choose a month after all posted bills. For a posted period, edit its bill.',
         );
       await db.query(
-        `INSERT INTO hisaab_kitaab.utility_revisions(org_id,property_id,series_id,effective_month,title,template,occupied_only,provider,payer,payer_lease) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-          ON CONFLICT(org_id,property_id,series_id,effective_month) DO UPDATE SET title=excluded.title,template=excluded.template,occupied_only=excluded.occupied_only,provider=excluded.provider,payer=excluded.payer,payer_lease=excluded.payer_lease`,
+        `INSERT INTO hisaab_kitaab.utility_revisions(org_id,property_id,series_id,effective_month,title,template,occupied_only,provider,payer,payer_lease,reimbursement_label) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          ON CONFLICT(org_id,property_id,series_id,effective_month) DO UPDATE SET title=excluded.title,template=excluded.template,occupied_only=excluded.occupied_only,provider=excluded.provider,payer=excluded.payer,payer_lease=excluded.payer_lease,reimbursement_label=excluded.reimbursement_label`,
         [
           org,
           b.propertyId,
@@ -118,14 +119,14 @@ export function registerTemplates(router, pool, mutation) {
           b.occupiedOnly,
           b.provider,
           b.payer,
-          b.payerLease,
+          b.payerLease, b.reimbursementLabel,
         ],
       );
       return { event: 'utility.rule_revised', response: { id: existing }, details: { id: existing, ...b } };
     }
     const id = randomUUID();
     await db.query(
-      'INSERT INTO hisaab_kitaab.utility_schedules(org_id,property_id,series_id,start_month,title,template,occupied_only,provider,payer,payer_lease) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      'INSERT INTO hisaab_kitaab.utility_schedules(org_id,property_id,series_id,start_month,title,template,occupied_only,provider,payer,payer_lease,reimbursement_label) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
       [
         org,
         b.propertyId,
@@ -136,7 +137,7 @@ export function registerTemplates(router, pool, mutation) {
         b.occupiedOnly,
         b.provider,
         b.payer,
-        b.payerLease,
+        b.payerLease, b.reimbursementLabel,
       ],
     );
     return { event: 'utility.rule_created', response: { id }, details: { id, ...b } };
@@ -152,6 +153,7 @@ export function registerTemplates(router, pool, mutation) {
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.title ELSE coalesce(b.title,s.title) END AS title,
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.template ELSE coalesce(b.recipe,s.template) END AS parts,
       CASE WHEN r.effective_month>=coalesce(b.month,'1900-01-01') THEN r.occupied_only ELSE coalesce(b.occupied_only,s.occupied_only) END AS "occupiedOnly",
+      coalesce(r.reimbursement_label,s.reimbursement_label) AS "reimbursementLabel",
       CASE WHEN r.effective_month IS NULL THEN s.provider ELSE r.provider END AS provider,
       CASE WHEN r.effective_month IS NULL THEN s.payer ELSE r.payer END AS payer,
       CASE WHEN r.effective_month IS NULL THEN s.payer_lease ELSE r.payer_lease END AS "payerLease",b.recipe AS previous,to_char(b.month,'YYYY-MM') AS month,b.version,b.id AS "previousId"

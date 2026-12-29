@@ -106,13 +106,15 @@ const paymentFields = z.object({
   payer: z.enum(['landlord', 'manager', 'tenant']),
   leaseId: uuid.optional(),
   amount: cents.min(1),
-  paidOn: date,
+  paidOn: date.optional(),
   note: note.default(''),
 });
 async function recordPayment(db, org, body, id, actor, posting = false) {
   const bill = await billRow(db, org, id);
   if (bill.cancelledReason) throw new HttpError(409, 'This expense was cancelled.');
-  if (body.paidOn > billingToday()) throw new HttpError(422, 'Enter a payment date on or before today.');
+  const paidOn = body.paidOn ?? (body.payer === 'tenant' ? bill.month + '-01' : null);
+  if (!paidOn) throw new HttpError(422,'Enter the supplier payment date.');
+  if (paidOn > billingToday()) throw new HttpError(422, 'Enter a payment date on or before today.');
   if (body.amount > bill.managedTotal - bill.paid)
     throw new HttpError(422, 'Payment exceeds the amount still owed to the supplier.');
   let unit = null;
@@ -134,7 +136,7 @@ async function recordPayment(db, org, body, id, actor, posting = false) {
         422,
         'The default payer is no longer on this lease. Choose the payer for this bill.',
       );
-    if (body.paidOn < lease.start_month)
+    if (paidOn < lease.start_month)
       throw new HttpError(422, 'Payment precedes the start of this lease.');
     unit = lease.unit_id;
   } else if (body.leaseId) throw new HttpError(422, 'Only a tenant payment can credit a lease.');
@@ -142,11 +144,11 @@ async function recordPayment(db, org, body, id, actor, posting = false) {
     await db.query(
       `INSERT INTO hisaab_kitaab.supplier_payments(org_id,property_id,bill_id,payer,unit_id,lease_id,amount,paid_on,note)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [org, bill.propertyId, id, body.payer, unit, body.leaseId ?? null, body.amount, body.paidOn, body.note],
+      [org, bill.propertyId, id, body.payer, unit, body.leaseId ?? null, body.amount, paidOn, body.note],
     ),
   );
   return {
-    depositCheck: { lease: body.leaseId, from: body.paidOn },
+    depositCheck: { lease: body.leaseId, from: paidOn },
     event: 'supplier.payment_recorded',
     details: { billId: id, ...row, ...body },
     response: row,

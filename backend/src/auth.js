@@ -10,6 +10,8 @@ const secret = () => randomBytes(32).toString('base64url');
 export const hashPassword = password => hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1 });
 let dummyHash;
 const credential = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const matchingPasswords = body => body.password === body.confirmPassword;
+const mismatch = { message: 'The new passwords must match.', path: ['confirmPassword'] };
 const activeUser = 'u.active AND (u.org_id IS NULL OR o.active)';
 const userColumns = 'u.id, u.name, u.login, u.org_id, u.lease_id, u.role, u.permissions, o.name AS organization, o.slug AS workspace';
 
@@ -54,7 +56,7 @@ export function registerAuth(router, pool, clientAddress) {
   });
 
   router.post('/activate', async (req, res) => {
-    const body = z.object({ code: credential, password, returnSignInDetails: z.boolean().optional() }).parse(req.body);
+    const body = z.object({ code: credential, password, confirmPassword: z.string().max(128), returnSignInDetails: z.boolean().optional() }).refine(matchingPasswords, mismatch).parse(req.body);
     await limit(pool, 'activate-ip:' + clientAddress(req), 12);
     const key = digest(body.code);
     const exists = await pool.query('SELECT 1 FROM hisaab_kitaab.invitations WHERE digest=$1 AND expires_at>now()', [key]);
@@ -87,6 +89,26 @@ export function registerAuth(router, pool, clientAddress) {
     if (!result.rowCount) throw new HttpError(401, 'Your session has ended. Sign in again.');
     req.user = result.rows[0];
     next();
+  });
+  router.post('/me/password', async (req, res) => {
+    const body = z.object({
+      currentPassword: z.string().min(1).max(128), password, confirmPassword: z.string().max(128),
+    }).refine(matchingPasswords, mismatch).parse(req.body);
+    await limit(pool, 'change-password:' + req.user.id, 10);
+    const { rows: [account] } = await pool.query('SELECT password_hash FROM hisaab_kitaab.users WHERE id=$1', [req.user.id]);
+    if (!account?.password_hash || !await verify(account.password_hash, body.currentPassword))
+      throw new HttpError(403, 'The current password is incorrect.');
+    if (body.currentPassword === body.password) throw new HttpError(422, 'Choose a different new password.');
+    const hashed = await hashPassword(body.password);
+    await transaction(pool, async db => {
+      const result = await db.query(`UPDATE hisaab_kitaab.users SET password_hash=$1 WHERE id=$2 AND password_hash=$3
+        AND EXISTS (SELECT 1 FROM hisaab_kitaab.sessions WHERE digest=$4 AND user_id=$2 AND expires_at>now())`,
+        [hashed, req.user.id, account.password_hash, req.session]);
+      if (!result.rowCount) throw new HttpError(409, 'Your sign-in details changed. Sign in again.');
+      await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1 AND digest<>$2', [req.user.id, req.session]);
+      await db.query('DELETE FROM hisaab_kitaab.invitations WHERE user_id=$1', [req.user.id]);
+    });
+    res.sendStatus(204);
   });
   router.get('/me', (req, res) => res.json(req.user));
   router.post('/logout', async (req, res) => {

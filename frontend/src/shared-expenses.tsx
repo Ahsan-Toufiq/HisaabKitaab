@@ -129,7 +129,7 @@ export function BillEditor({
             {
               ...body(),
               confirmation: preview.confirmation,
-              payments: mayPay && !editing ? payments.filter(p=>p.payer).map(p=>({payer:p.payer,leaseId:p.lease||undefined,amount:scaled(p.amount,2,'payment amount'),paidOn:p.day})):undefined,
+              payments: mayPay && !editing ? payments.filter(p=>p.payer).map(p=>({payer:p.payer,leaseId:p.lease||undefined,amount:scaled(p.amount,2,'payment amount'),paidOn:p.payer==='tenant'?undefined:p.day})):undefined,
               reuseVersion: editor.kind === 'reuse' && !fresh ? source!.version : undefined,
               ruleId: ruleId ?? (fresh ? source!.id : undefined),
               reuseFrom: !fresh && editor.kind === 'reuse' ? (source!.previousId ?? source!.id) : undefined,
@@ -156,7 +156,7 @@ export function BillEditor({
         {mayPay && !editing && <fieldset className="supplier-settlements"><legend>Supplier payments</legend>{payments.map(row=>{
           const patch=(changes:Partial<typeof row>)=>setPayments(all=>all.map(p=>p.id===row.id?{...p,...changes}:p));
           return <div key={row.id}><SupplierPayer property={property} token={token} payer={row.payer} lease={row.lease} set={(payer,lease)=>patch({payer,lease})}/>
-          {row.payer && <div className="field-pair"><Label title="Paid (PKR)"><input required type="number" step=".01" min=".01" value={row.amount} onChange={e=>patch({amount:e.target.value})}/></Label><Label title="Payment date"><input type="date" required max={today()} value={row.day} onChange={e=>patch({day:e.target.value})}/></Label></div>}</div>})}
+          {row.payer && <div className="field-pair"><Label title="Paid (PKR)"><input required type="number" step=".01" min=".01" value={row.amount} onChange={e=>patch({amount:e.target.value})}/></Label>{row.payer !== 'tenant' && <Label title="Payment date"><input type="date" required max={today()} value={row.day} onChange={e=>patch({day:e.target.value})}/></Label>}</div>}</div>})}
           <button type="button" className="text-button" onClick={()=>setPayments([...payments,paymentRow()])}>Add another payer</button></fieldset>}
       </EditForm>
     );
@@ -289,7 +289,7 @@ function Settlement({ bill, token, done }: { bill: Bill; token: string; done: ()
             payer,
             leaseId: payer === 'tenant' ? value(form, 'lease') : undefined,
             amount: amount(form),
-            paidOn: value(form, 'paidOn'),
+            paidOn: payer === 'tenant' ? undefined : value(form, 'paidOn'),
             note: value(form, 'note'),
           },
           key,
@@ -312,7 +312,7 @@ function Settlement({ bill, token, done }: { bill: Bill; token: string; done: ()
           <SearchField value={list.search} change={list.setSearch} placeholder="Find tenant" />
           <Label
             title="Tenant to credit"
-            hint="The credit appears on this tenant’s statement in the month they paid."
+            hint="The reimbursement reduces the invoice for this billing month."
           >
             <select name="lease" required defaultValue="">
               <option value="">Choose tenant</option>
@@ -329,9 +329,9 @@ function Settlement({ bill, token, done }: { bill: Bill; token: string; done: ()
       )}
       <div className="field-pair">
         <MoneyField initial={((bill.managedTotal - bill.paid) / 100).toFixed(2)} />
-        <Label title="Date paid">
+        {payer !== 'tenant' && <Label title="Date paid">
           <input type="date" name="paidOn" required max={today()} defaultValue={today()} />
-        </Label>
+        </Label>}
       </div>
       <Label title="Reference or note (optional)">
         <input name="note" maxLength={500} />
@@ -556,7 +556,7 @@ export function SharedExpenses({ scope, session, month, revision, refresh, notif
                       <span>
                         {p.resident || (p.payer === 'landlord' ? 'Landlord' : 'Property manager')}
                         <small>
-                          {p.paidOn}
+                          {p.payer === 'tenant' ? '' : p.paidOn}
                           {p.note ? ' · ' + p.note : ''}
                         </small>
                         {p.voidReason && <small>Reversed · {p.voidReason}</small>}

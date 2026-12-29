@@ -38,11 +38,12 @@ export type Row = {
     deducted: number;
   } | null;
 };
-export type Report = { units: Unit[]; leases: Lease[]; rows: Row[]; today: string; end: string };
+export type DepositEvent = {lease:string; date:string; kind:string; amount:number; change:number; held:number; note:string};
+export type Report = { depositsVisible?:boolean; depositEvents?:DepositEvent[]; units: Unit[]; leases: Lease[]; rows: Row[]; today: string; end: string };
 export type Table = { title: string; columns: string[]; rows: (string | number)[][] };
-export const decimal = (cents: number) => Number((cents / 100).toFixed(2));
+export const decimal = (cents: number) => Number(((cents || 0) / 100).toFixed(2));
 export const amount = (cents: number) =>
-  (cents / 100).toLocaleString('en-PK', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+  ((cents || 0) / 100).toLocaleString('en-PK', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 export const monthName = (month: string) =>
   new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(month + '-01T00:00:00Z'),
@@ -86,12 +87,12 @@ export function annualTable(rows: Row[], leases: Map<string, Lease>, units: Map<
     'Supplier reimbursement',
     'Deposit charge',
     'Rent incl. charges and utilities',
-    'Previous balance',
+    'Opening Balance',
     'Other credits / adjustments',
     'Net before payment',
     'Payment received',
     'Payment mode',
-    'Closing balance',
+    'Carried Forward',
     'Payment recorded',
     'Payment status',
     'Due date',

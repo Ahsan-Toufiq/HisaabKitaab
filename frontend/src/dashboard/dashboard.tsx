@@ -14,6 +14,7 @@ import { BalanceChart, Distribution, TrendChart } from './charts';
 import { amount, annualTable, monthName, sum, type Report } from './report';
 import { buildReportModel, reportMonths, palette } from './model';
 import { ReportScope, Panel, Select, DataTable } from './controls';
+import { depositRegister, DepositRegister } from './deposit-register';
 import { StatementRegister } from './statement-register';
 import './dashboard.css';
 
@@ -81,6 +82,8 @@ export function ReportView({
     () => buildReportModel(report, role, { from, to, property, floor, unit, lease }),
     [report, role, from, to, property, floor, unit, lease],
   );
+  const register = useMemo(()=>depositRegister(report, unitsById, availableLeases.filter(l=>(!lease || lease===l.id) && l.arrival<=asOf),to),
+    [report,unitsById,availableLeases,lease,asOf,to]);
   const [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState('');
   async function exportAll() {
@@ -98,7 +101,7 @@ export function ReportView({
           balanceTable,
           costs,
           timing,
-          ...(role === 'manager' ? [] : [deposits]),
+          ...((report.depositsVisible ?? role !== 'manager') ? [deposits,register.table] : []),
           ...(resident ? [] : [properties]),
           ...(occupancyVisible ? [stock] : []),
           review,
@@ -234,8 +237,8 @@ export function ReportView({
         {[
           { label: 'Billed', v: charges, icon: Receipt, hint: 'Charges after refunds' },
           { label: 'Payments received', v: paid, icon: Landmark, hint: 'On these statements' },
-          { label: 'Outstanding', v: end.outstanding, icon: Wallet, hint: 'At period end' },
-          { label: 'Credit balance', v: end.credit, icon: CreditCard, hint: 'At period end' },
+          { label: 'Amount Due · owing accounts', v: end.outstanding, icon: Wallet, hint: 'At period end' },
+          { label: 'Amount Due · overpaid accounts', v: -end.credit, icon: CreditCard, hint: 'At period end' },
         ].map(({ label, v, icon: Icon, hint }) => (
           <article key={label}>
             <div>
@@ -281,13 +284,13 @@ export function ReportView({
         </Panel>
         <Panel
           title="Balance history"
-          sub="Outstanding and advance credit at the end of each month · PKR"
+          sub="Signed balances at the end of each month · PKR"
           table={historyTable}
           filename={file + '-balance-history'}
         >
           <div className="ins-legend ins-balance-legend">
-            <span>● Outstanding</span>
-            <span>● Credit</span>
+            <span>● Owing</span>
+            <span>● Overpaid</span>
           </div>
           <BalanceChart points={history} />
           <details className="ins-chart-data">
@@ -307,8 +310,7 @@ export function ReportView({
                 <thead>
                   <tr>
                     <th>Tenant / unit</th>
-                    <th>Due</th>
-                    <th>Credit</th>
+                    <th>Amount Due</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -318,19 +320,18 @@ export function ReportView({
                         {nameFor(r)}
                         <small>{unitFor(r).label}</small>
                       </td>
-                      <td>{amount(Math.max(0, r.balance))}</td>
-                      <td>{amount(Math.max(0, -r.balance))}</td>
+                      <td>{amount(r.balance)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="ins-empty">No closing balance due or in credit.</p>
+            <p className="ins-empty">All balances are zero.</p>
           )}
           <div className="ins-footnote">
             Overdue {amount(end.overdue)}
-            {role !== 'manager' && end.held !== null ? ' · Security deposit held ' + amount(end.held) : ''}
+            {(report.depositsVisible ?? role !== 'manager') && end.held !== null ? ' · Security deposit held ' + amount(end.held) : ''}
             {resident && end.last[0]?.dueDate ? ' · Due date ' + end.last[0].dueDate : ''}
           </div>
         </Panel>
@@ -391,7 +392,7 @@ export function ReportView({
             <p className="ins-empty">No outstanding entries for these months.</p>
           )}
         </Panel>
-        {role !== 'manager' && (
+        {(report.depositsVisible ?? role !== 'manager') && (
           <Panel
             title="Security deposits"
             sub="Period movements and closing position · PKR"
@@ -428,6 +429,7 @@ export function ReportView({
             <DataTable source={properties} />
           </Panel>
         )}
+        {(report.depositsVisible ?? role !== 'manager') && <DepositRegister data={register} to={to} file={file}/>}
         <StatementRegister
           key={JSON.stringify([from, to, property, floor, unit, lease])}
           rows={rows}

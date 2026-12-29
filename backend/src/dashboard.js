@@ -74,6 +74,7 @@ export function reportRow(lease, statement, today, showHeld) {
 export function registerDashboard(router, pool) {
   router.get('/dashboard', async (req, res) => {
     const { user } = req;
+    const depositsVisible = user.role !== 'manager' || user.permissions.includes('deposits');
     const resident = user.role === 'resident';
     requireAccess(user, resident ? 'resident' : 'read');
     if (resident && !user.lease_id) throw new HttpError(403, 'Your account needs a linked lease.');
@@ -102,6 +103,7 @@ export function registerDashboard(router, pool) {
           [...scope, end + '-01'],
         );
         const rows = [];
+        const depositEvents = [];
         for (let i = 0; i < leases.length; i += 80) {
           const batch = leases.slice(i, i + 80);
           const inputs = await ledgerInputs(
@@ -112,6 +114,20 @@ export function registerDashboard(router, pool) {
           );
           for (const lease of batch) {
             const { history } = calculateLedger({ lease, ...inputs.get(lease.id) }, end);
+            if (depositsVisible) {
+              let held = Number(inputs.get(lease.id).opening_deposit_held || 0);
+              if (held) depositEvents.push({lease: lease.id, date: lease.start_month, kind: 'opening', amount: held, change: held, held, note: ''});
+              for (const statement of [...history].reverse()) {
+                for (const event of statement.deposit.transactions) {
+                  const addition = ['funded','received'].includes(event.kind);
+                  const removal = ['applied','returned','deducted'].includes(event.kind);
+                  const change = addition ? Number(event.heldDelta ?? event.amount) : removal ? -Number(event.amount) : 0;
+                  held += change;
+                  depositEvents.push({lease: lease.id, date: event.occurred_on, kind: event.kind,
+                    amount: Number(event.amount), change, held, note: event.note || ''});
+                }
+              }
+            }
             for (const s of history) {
               if (!s.month.startsWith(year)) break;
               // A former tenant can still carry a credit, arrears, or a deposit.
@@ -127,11 +143,11 @@ export function registerDashboard(router, pool) {
                 !s.deposit.transactions.length
               )
                 continue;
-              rows.push(reportRow(lease, s, today, user.role !== 'manager'));
+              rows.push(reportRow(lease, s, today, depositsVisible));
             }
           }
         }
-        return { units, leases: leases.map(({ due_day, ...lease }) => lease), rows, end, today };
+        return { units, depositsVisible, depositEvents, leases: leases.map(({ due_day, ...lease }) => lease), rows, end, today };
       },
       'read',
     );

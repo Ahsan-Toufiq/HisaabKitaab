@@ -62,7 +62,7 @@ export function registerCollections(router, pool) {
             for (const lease of batch.rows) {
               const { current } = calculateLedger({ lease, ...inputs.get(lease.id) }, filters.month);
               const due = Math.max(-current.balance, 0),
-                partial = due > 0 && current.paid + current.supplierCredits > 0;
+                partial = due > 0 && current.paid > 0;
               const overdue = isOverdue(current.balance, lease.due_date, today);
               if (filters.overdue === 'yes' && !overdue) continue;
               const matches = {
@@ -73,7 +73,7 @@ export function registerCollections(router, pool) {
                 paid:
                   !due &&
                   current.status !== 'draft' &&
-                  (current.charges > 0 || current.paid + current.supplierCredits > 0),
+                  current.paid > 0,
                 credit: current.balance > 0,
                 draft: current.status === 'draft',
               };

@@ -19,10 +19,10 @@ export function portfolioPerformance(
   }
   return {
     title: 'Property performance',
-    columns: ['Property', 'Billed', 'Received', 'Due', 'Credit'],
+    columns: ['Property', 'Billed', 'Received', 'Amount Due (owing)', 'Amount Due (overpaid)'],
     rows: [...byProperty]
       .sort((a, b) => b[1].due - a[1].due)
-      .map(([p, v]) => [p, ...[v.billed, v.paid, v.due, v.credit].map(decimal)]),
+      .map(([p, v]) => [p, ...[v.billed, v.paid, v.due, -v.credit].map(decimal)]),
   };
 }
 

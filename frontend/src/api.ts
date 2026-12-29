@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type Ability = 'billing' | 'payments' | 'invoices';
+export type Ability = 'billing' | 'payments' | 'invoices' | 'deposits';
 export type User = {
   id: string; name: string; login: string; role: 'platform' | 'admin' | 'manager' | 'resident';
   org_id: string | null; lease_id: string | null; organization: string | null; workspace: string | null; permissions: Ability[];
@@ -102,7 +102,7 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
 
 export const can = (user: User, ability: Ability) => user.role === 'admin' || user.permissions.includes(ability);
 export const money = (value: number | string) =>
-  new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) / 100);
+  new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((Number(value) || 0) / 100);
 export const monthNow = () => new Intl.DateTimeFormat('sv-SE',
   { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit' }).format(new Date());
 export const today = () => new Intl.DateTimeFormat('sv-SE',
