@@ -32,6 +32,7 @@ const catalog = {
     invoice_notes:'org_id,lease_id,month,body,color',
   },
   utilities: {
+    utility_share_labels:'org_id,property_id,series_id,component,statement_label',
     utility_schedules:'org_id,property_id,series_id,start_month,end_month,title,template,occupied_only,provider,payer,payer_lease,reimbursement_label',
     utility_revisions:'org_id,property_id,series_id,effective_month,title,template,occupied_only,provider,payer,payer_lease,reimbursement_label',
     shared_bills:'id,org_id,property_id,month,title,total,version,recipe,cancelled_reason,series_id,occupied_only,applied_recipe,service_start,provider',

@@ -18,8 +18,13 @@ export async function ledgerInputs(db, org, month, leases) {
     WHERE org_id=l.org_id AND property_id=l.property_id AND month BETWEEN l.start_month AND $2::date AND EXISTS(SELECT 1 FROM hisaab_kitaab.rule_targets rt WHERE rt.org_id=l.org_id AND rt.unit_id=l.unit_id AND rt.rule_id=variable_entries.rule_id AND (rt.lease_id IS NULL OR rt.lease_id=l.id))) q) AS entries,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT title, CASE WHEN credit THEN -amount ELSE amount END AS amount, month::text,CASE WHEN credit THEN 'refund' ELSE 'expense' END AS kind FROM hisaab_kitaab.expenses
     WHERE org_id=l.org_id AND lease_id=l.id AND month<=$2::date
-    UNION ALL SELECT CASE WHEN title=component THEN title ELSE title||' · '||component END, amount, month::text,'shared'
-      FROM hisaab_kitaab.allocated_shares WHERE org_id=l.org_id AND lease_id=l.id AND month<=$2::date ORDER BY month,title) q) AS expenses,
+    UNION ALL SELECT coalesce(lbl.statement_label, CASE WHEN s.title=s.component THEN s.title ELSE s.title||' · '||s.component END),
+        s.amount, s.month::text,'shared'
+      FROM hisaab_kitaab.allocated_shares s
+      JOIN hisaab_kitaab.shared_bills b ON (b.org_id,b.id)=(s.org_id,s.bill_id)
+      LEFT JOIN hisaab_kitaab.utility_share_labels lbl
+        ON (lbl.org_id,lbl.property_id,lbl.series_id,lbl.component)=(s.org_id,s.property_id,b.series_id,s.component)
+      WHERE s.org_id=l.org_id AND s.lease_id=l.id AND s.month<=$2::date ORDER BY month,title) q) AS expenses,
 (SELECT coalesce(json_agg(q),'[]'::json) FROM (SELECT kind, amount, month::text, note, received_on::text, created_at,method
     FROM hisaab_kitaab.movements WHERE org_id=l.org_id AND lease_id=l.id AND month<=$2::date
     UNION ALL SELECT 'supplier_credit',s.amount,date_trunc('month',s.paid_on)::date::text,
