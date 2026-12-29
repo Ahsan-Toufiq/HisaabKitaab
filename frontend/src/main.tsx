@@ -84,7 +84,9 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           <button key={item.id} aria-current={tab === item.id ? 'page' : undefined} onClick={() => {
             if (item.id === tab) return;
             setDirection(tabs.indexOf(item) > tabs.findIndex(section => section.id === tab) ? 'forward' : 'back');
-            setLedgerLease(undefined);changeTab(item.id);
+            setLedgerLease(undefined);
+            setPeriod(monthNow());
+            changeTab(item.id);
           }}>
             <item.icon size={17} aria-hidden/>{resident && item.id==='ledger' ? 'My statements' : item.label}
           </button>)}
