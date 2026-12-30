@@ -86,3 +86,25 @@ test('multiple receipts show positive lines and one deduction, with rent before 
   assert.match(text,/Total payments [−-]\s*1,000.00/);
   assert.match(text,/Balance PKR 650.00/);
 });
+
+test('a crowded invoice uses the lower body area and numbers each printed page once', async () => {
+  for (const [count, expectedPages] of [[23, 1], [65, 3]]) {
+    const items = Array.from({length: count}, (_, i) => ({
+      title: 'Charge ' + String(i + 1).padStart(2, '0'), amount: 10000,
+    }));
+    const pdf = await renderInvoice({
+      lease: {resident: 'Example Tenant', property: 'Example Property', label: 'Example Unit'},
+      current: {month: '2026-12', opening: 0, activity: [], items},
+    });
+    const pages = execFileSync('pdftotext', ['-layout', '-', '-'], {input: pdf, encoding: 'utf8'})
+      .split('\f').filter(page => page.trim());
+    assert.equal(pages.length, expectedPages);
+    assert.deepEqual(pages.join('').match(/Charge \d+/g), items.map(item => item.title));
+    pages.forEach((page, i) => {
+      const footers = page.trim().split('\n').map(line => line.trim().replace(/\s+/g, ''));
+      const expected = (i + 1) + '/' + expectedPages;
+      assert.deepEqual(footers.filter(line => /^\d+\/\d+$/.test(line)), [expected]);
+      assert.equal(footers.at(-1), expected);
+    });
+  }
+});

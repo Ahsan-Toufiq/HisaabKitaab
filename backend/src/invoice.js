@@ -42,7 +42,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   const issued = dates.format(new Date());
   const doc = new PDFDocument({
     size: 'A4',
-    margin: 42,
+    margins: { top: 42, right: 42, bottom: 12, left: 42 },
     bufferPages: true,
     info: { Title: title + ' | ' + period },
   });
@@ -56,7 +56,8 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   const left = 42;
   const width = doc.page.width - left * 2;
   const right = left + width;
-  const bottom = doc.page.height - 79;
+  const footerRuleY = doc.page.height - 32;
+  const contentBottom = footerRuleY - 8;
   let y = 42;
 
   function style(size, color, face = font) {
@@ -84,7 +85,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   }
 
   function fit(height) {
-    if (y + height <= bottom) return false;
+    if (y + height <= contentBottom) return false;
     newPage();
     return true;
   }
@@ -396,8 +397,8 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   const pages = doc.bufferedPageRange();
   for (let page = 0; page < pages.count; page++) {
     doc.switchToPage(page);
-    line(bottom + 13);
-    label(page + 1 + ' / ' + pages.count, right - 65, bottom + 20, 65, 'right');
+    line(footerRuleY);
+    label(page + 1 + ' / ' + pages.count, right - 65, footerRuleY + 5, 65, 'right');
   }
   doc.end();
   return finished;
