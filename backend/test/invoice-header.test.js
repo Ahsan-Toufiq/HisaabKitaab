@@ -9,11 +9,11 @@ test('invoice header retains labels and distinguishes missing details from suppl
   for (const present of [false, true]) {
     const pdf = await renderInvoice({
       lease: {...lease, floor: present ? 'First floor' : ' ', address: present ? 'Example Avenue' : null},
-      current, dueDate: present ? '2026-12-10' : null,
+      current, payableFrom: present ? '1st of each month' : '', dueDate: present ? '2026-12-10' : null,
       details: present ? {cnic: '00000-0000000-0', phone: '+92 000 0000000'} : {},
     });
     const text = execFileSync('pdftotext',['-layout','-','-'],{input:pdf, encoding:'utf8'});
-    for (const [label, value] of [['CNIC','00000-0000000-0'],['Phone','+92 000 0000000'],['Floor','First floor'],['Address','Example Avenue'],['Due Date','10 Dec 2026']]) {
+    for (const [label, value] of [['Invoice Payable From','1 Dec 2026'],['CNIC','00000-0000000-0'],['Phone','+92 000 0000000'],['Floor','First floor'],['Address','Example Avenue'],['Due Date','10 Dec 2026']]) {
       assert.ok(text.split('\n').some(line => line.replace(/\s+/g,' ').includes(label+' '+(present ? value : '—'))),label);
     }
   }
@@ -29,10 +29,11 @@ test('individually named meters inform the rate and only billed shares appear in
     current:{month:'2026-12',opening:0,charges:280000,balance:-280000,items:[],activity:[]},
     details:{bills:[{title:'Gas',total:700000,parts:[{method:'meter',amount:700000,meters}]}]}});
   const text=execFileSync('pdftotext',['-layout','-','-'],{input:pdf,encoding:'utf8'});
-  const [readings, allocation]=text.split('Your utility allocation');
+  assert.doesNotMatch(text,/Your utility allocation/);
+  const [readings, allocation]=text.split('Your share · ');
   assert.match(readings,/Gas · meter readings/);
   assert.match(readings,/Private reference/);
-  assert.match(readings,/70\.00 per unit/);
+  assert.match(allocation,/70\.00 per unit/);
   assert.doesNotMatch(allocation,/Private reference|Rate calculation only/);
   assert.match(allocation,/Kitchen meter/);
 });

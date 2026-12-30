@@ -91,7 +91,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
 
   const dateLabel = (value) => (value ? dates.format(new Date(value + 'T12:00:00Z')) : '');
   const reading = (n) => (n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 3 });
-  function table(heading, columns, rows) {
+  function table(heading, columns, rows, shares = []) {
     if (!rows.length) return;
     // Align each column's operators in one gutter, independently of digit count.
     const numberWidth = columns.map(([, w], i) => rows.reduce((largest, row) => {
@@ -141,6 +141,20 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
       if (fit(heights(row))) head(true);
       draw(row);
     }
+    for (const { caption, basis, value } of shares) {
+      const amountWidth = columns.at(-1)[1];
+      const captionWidth = width - amountWidth - 16;
+      const captionHeight = style(9, ink).heightOfString(caption, { width: captionWidth });
+      const basisHeight = style(8, muted).heightOfString(basis, { width: captionWidth });
+      const height = Math.max(captionHeight + basisHeight + 10,
+        style(10, ink).heightOfString(value, { width: amountWidth - 12 }) + 12);
+      if (fit(height)) head(true);
+      doc.rect(left, y, width, height).fill(headerFill);
+      text(caption, left + 6, y + 4, captionWidth, { size: 9 });
+      text(basis, left + 6, y + 5 + captionHeight, captionWidth, { size: 8, color: muted });
+      text(value, right - amountWidth + 6, y + 5, amountWidth - 12, { size: 10, align: 'right' });
+      y += height;
+    }
     line(y);
     y += 8;
   }
@@ -179,31 +193,37 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   const stampWidth = closed ? 208 : 127;
   const stampHeight = closed ? 62 : 39;
   const termsWidth = width - (showStamp ? stampWidth + 38 : 24);
-  const payableLine = 'Invoice Payable From  ' + displayValue(payableFrom);
+  const payableDate = payableFrom?.trim().toLowerCase() === '1st of each month'
+    ? dateLabel(current.month + '-01') : displayValue(payableFrom);
+  const payableLine = 'Invoice Payable From  ' + payableDate;
   const dueLine = 'Due Date  ' + displayValue(dateLabel(dueDate));
   const termsHeight = style(8.5, muted).heightOfString(payableLine, {width: termsWidth})
     + style(8.5, muted).heightOfString(dueLine, {width: termsWidth}) + 3;
-  const cardHeight = 59 + Math.max(termsHeight, showStamp ? stampHeight : 0);
+  const metricsHeight = 49;
+  const termsOffset = metricsHeight + 10;
+  const cardHeight = termsOffset + Math.max(termsHeight, showStamp ? stampHeight : 0) + 4;
   fit(cardHeight + 12);
-  doc.roundedRect(left, y, width, cardHeight, 4).fill('#e5edf4');
-  doc.rect(left, y, 3, cardHeight).fill(accent);
   const metrics = [[provisional ? 'Provisional · Invoice Amount' : 'Invoice Amount', invoice.subtotal],
     ['Payment Received', paid], ['Balance', balance]];
+  const gap = 7;
+  const cardWidth = (width - 2 * gap) / 3;
   metrics.forEach(([caption, value], i) => {
-    const x = left + 12 + i * width / 3;
-    const span = width / 3 - 20;
-    label(caption, x, y + 7, span);
+    const x = left + i * (cardWidth + gap);
+    const span = cardWidth - 20;
+    doc.roundedRect(x, y, cardWidth, metricsHeight, 4).lineWidth(0.7)
+      .fillAndStroke(i === 0 ? balanceFill : '#ffffff', i === 0 ? accent : rule);
+    label(caption, x + 10, y + 6, span);
     const valueText = 'PKR ' + amount(value);
     const size = Math.min(18, 18 * span / style(18, ink, serif).widthOfString(valueText));
-    text(valueText, x, y + 22, span, {size, face: serif});
+    text(valueText, x + 10, y + 22, span, {size, face: serif});
   });
-  const next = label(payableLine, left + 12, y + 49, termsWidth);
-  label(dueLine, left + 12, next + 3, termsWidth);
+  const next = label(payableLine, left + 2, y + termsOffset, termsWidth);
+  label(dueLine, left + 2, next + 3, termsWidth);
   if (showStamp) {
     const color = ({Paid:'#146238','Partially paid':'#795600','Closed without payment':'#a02432'})[stamp.label] ?? ink;
     const fill = ({Paid:'#e6f4eb','Partially paid':'#fff2bf','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
     const seal = stamp.label.toUpperCase();
-    const w = stampWidth, x = right - w - 12, top = y + 49, h = stampHeight;
+    const w = stampWidth, x = right - w - 3, top = y + termsOffset, h = stampHeight;
     doc.save().rotate(closed ? 0 : -3, { origin: [x + w / 2, top + h / 2] });
     doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).fillAndStroke(fill,color);
     doc.strokeColor(color)
@@ -289,6 +309,12 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
           signed(used, reading, '='),
           signed(cost),
         ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', signed(Math.round(usage * 1000), reading, '='), signed(rows.reduce((sum, row) => sum + row.cost, 0))]],
+        rows.filter(({ share }) => share > 0).map(({ meter, cost, fraction, share }) => ({
+          caption: 'Your share · ' + meter.label,
+          basis: 'PKR ' + amount(cost) + (meter.split === 'percent'
+            ? ' × ' + fraction : ' ÷ ' + meter.targets.length + ' shares'),
+          value: 'PKR ' + amount(share),
+        })),
       );
       fit(42);
       y =
@@ -315,21 +341,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
             width - 10,
             { size: 8, color: muted },
           ) + 5;
-      table(
-        'Your utility allocation',
-        [
-          ['Meter', width - 277],
-          ['Allocation basis', 174],
-          ['Your share (PKR)', 103, 'right'],
-        ],
-        rows.filter(({ share }) => share > 0).map(({ meter, cost, fraction, share }) => [
-          meter.label,
-          meter.split === 'percent'
-            ? amount(cost) + ' × ' + fraction
-            : amount(cost) + ' ÷ ' + meter.targets.length + ' shares',
-          signed(share),
-        ]),
-      );
+
     }
   }
   const activity = (current.deposit?.transactions??[]).filter(e=>['received','funded','returned','deducted','applied'].includes(e.kind));
