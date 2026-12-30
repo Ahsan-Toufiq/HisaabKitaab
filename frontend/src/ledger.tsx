@@ -26,12 +26,12 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
   const resident = session.user.role === 'resident';
   const list = useList();
   const [filters, setFilters] = useState(emptyFilters);
-  const { property, unit, tenant, status, overdue } = filters;
-  const filtered = !!(list.search || property || tenant || status !== 'all' || overdue);
+  const { property, unit, tenant, status, overdue, tenancy } = filters;
+  const filtered = !!(list.search || property || tenant || status !== 'all' || overdue || tenancy !== 'current');
   const query=new URLSearchParams(list.params);
-  query.set('month',month);query.set('status',status);query.set('tenant',tenant);query.set('overdue',overdue?'yes':'no');
+  query.set('tenancy',tenancy);query.set('month',month);query.set('status',status);query.set('tenant',tenant);query.set('overdue',overdue?'yes':'no');
   if(property)query.set('property',property);if(unit)query.set('unit',unit);
-  const leases=useResource<Page<Lease>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
+  const leases=useResource<Page<Lease & {former:boolean}>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
   function resetPage(){list.change(1);choose(undefined);}
   const [chosen, choose] = useState<string|undefined>(initialLease);
   const [mobileOpen, setMobileOpen] = useState(Boolean(initialLease));
@@ -43,8 +43,8 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
       <LedgerFilters filters={filters} change={next => { setFilters(next); resetPage(); }} token={session.token} revision={revision}/>
       {leases.data && <p className="quiet">{leases.data.count} ledgers · Outstanding PKR {money(leases.data.totalDue)}</p>}
       <Feedback {...leases} retry={refresh}/>
-      {leases.data?.rows.length === 0 && <Empty title={filtered ? 'No matching tenants' : 'No tenant ledgers yet'}>
-        {filtered ? 'Try another name or change the filters.' : 'Add a property, unit, and lease to open your first ledger.'}</Empty>}
+      {leases.data?.rows.length === 0 && <Empty title={filtered ? 'No matching tenants' : 'No current tenants for this month'}>
+        {filtered ? 'Try another name or change the filters.' : 'Include former tenants in the filters to see earlier tenancies.'}</Empty>}
       <div className="tenant-list">
         {leases.data?.rows.map(lease => <button key={lease.id} className={'tenant-row' + (active === lease.id ? ' selected' : '')}
           aria-pressed={active === lease.id} onClick={() => {
@@ -52,7 +52,7 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
             if (month < lease.start_month.slice(0, 7)) setMonth(lease.start_month.slice(0, 7));
           }}>
           <span className="avatar">{initials(lease.resident)}</span>
-          <span className="tenant-label"><strong>{lease.resident}</strong><small>{lease.property} · {lease.label}</small></span>
+          <span className="tenant-label"><strong>{lease.resident}</strong><small>{lease.property} · {lease.label}{lease.former && ' · Former tenant'}</small></span>
           <ArrowUpRight size={16} aria-hidden/>
         </button>)}
       </div>
@@ -84,13 +84,14 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
   const invoiceAmount = current.charges - current.opening - current.supplierCredits - current.adjustments;
   const pending = current.status === 'draft';
   const showPdf = can(user, 'invoices') || user.role === 'resident';
+  const displayOverdue = overdue && result.data.stamp?.label !== 'Paid';
   const activeLease = !lease.end_month || month <= lease.end_month.slice(0, 7);
   return <>
     <header className="statement-heading">
       <div><div className="eyebrow">{lease.property} <span>·</span> Unit {lease.label}</div><h2>{lease.resident}</h2>
         <p>{monthLabel(month)} statement{dueDate && <> · Due <time dateTime={dueDate}>{new Intl.DateTimeFormat('en-GB',
           { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(dueDate + 'T00:00:00Z'))}</time></>}</p></div>
-      <span className={'status ' + (overdue ? 'overdue' : current.status)}>{overdue ? 'Overdue · ' : ''}{pending?'Pending entries':result.data.stamp?.label??statuses[current.status]}</span>
+      <span className={'status ' + (displayOverdue ? 'overdue' : result.data.stamp?.label === 'Paid' ? 'settled' : current.status)}>{displayOverdue ? 'Overdue · ' : ''}{pending?'Pending entries':result.data.stamp?.label??statuses[current.status]}</span>
     </header>
     <div className="statement-period">
       <Label title="Statement month"><select value={month} onChange={event => setMonth(event.target.value)}>

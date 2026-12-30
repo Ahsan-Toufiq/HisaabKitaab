@@ -7,9 +7,9 @@ import { billingMonth } from './validation.js';
 
 export async function loadLedger(db, user, id, month, { today = billingToday(), includeMonths = false, asOf } = {}) {
   const residentLease = user.role === 'resident' ? user.lease_id : null;
-  const { due_day: dueDay, payment_instructions: paymentInstructions, ...lease } = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
+  const { due_day: dueDay, payable_from: payableFrom, payment_instructions: paymentInstructions, ...lease } = required(await db.query(`SELECT l.id,l.resident,l.unit_id,l.property_id,
     l.start_month::text,l.end_month::text,u.floor,u.label,p.name AS property,p.address,o.name AS organization,
-    p.due_day,p.payment_instructions
+    p.due_day,p.payable_from,p.payment_instructions
     FROM hisaab_kitaab.leases l
     JOIN hisaab_kitaab.units u ON (u.org_id,u.property_id,u.id)=(l.org_id,l.property_id,l.unit_id)
     JOIN hisaab_kitaab.properties p ON (p.org_id,p.id)=(l.org_id,l.property_id)
@@ -33,8 +33,9 @@ export async function loadLedger(db, user, id, month, { today = billingToday(), 
   }
   const ledger = calculateLedger({lease,...inputs.get(id)}, month);
   applyReceiptHistory([...ledger.history].reverse());
+  const stamp = settlement(ledger.current,today,dueDate);
   const result = {
-    ...ledger,stamp:settlement(ledger.current,today,dueDate), dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
+    ...ledger,stamp, payableFrom, dueDate, paymentInstructions, note: note.rows[0] ?? null, lease,
     overdue: isOverdue(ledger.current.balance, dueDate, today),
   };
   if (includeMonths) result.statementMonths = await listStatementMonths(db, user, lease, today);

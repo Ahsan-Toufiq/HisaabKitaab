@@ -6,7 +6,6 @@ const font = fileURLToPath(new URL('../assets/NotoSans.ttf', import.meta.url));
 const serif = fileURLToPath(new URL('../assets/Newsreader-Medium.ttf', import.meta.url));
 const amounts = new Intl.NumberFormat('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const periods = new Intl.DateTimeFormat('en-PK', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const dueDates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
 const amount = (value) => amounts.format((value || 0) / 100);
 
@@ -19,7 +18,11 @@ const balanceFill = '#dfebf3';
 const rule = '#cfd9e1';
 
 export function invoiceAmounts(current) {
-  const lines = [{title: 'Opening Balance', amount: -current.opening}, ...current.items];
+  const lines = [
+    ...current.items.filter(item => item.kind === 'rent'),
+    {title: 'Previous Balance', amount: -current.opening},
+    ...current.items.filter(item => item.kind !== 'rent'),
+  ];
   const receipts = [];
   for (const row of current.activity) {
     if (['payment', 'deposit_payment'].includes(row.kind)) receipts.push(row);
@@ -32,7 +35,7 @@ export function invoiceAmounts(current) {
   return {lines, subtotal, receipts};
 }
 
-export function renderInvoice({ lease, current, note, dueDate, paymentInstructions, details, stamp }) {
+export function renderInvoice({ lease, current, note, dueDate, payableFrom, paymentInstructions, details, stamp }) {
   const provisional = current.status === 'draft';
   const title = 'Monthly Rent Invoice';
   const period = periods.format(new Date(current.month + '-01T00:00:00Z'));
@@ -90,11 +93,17 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   const reading = (n) => (n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 3 });
   function table(heading, columns, rows) {
     if (!rows.length) return;
-    const cell = (v) => String(v ?? '');
-    const heights = (cells) =>
-      Math.max(
-        ...columns.map(([_, w], i) => style(8, ink).heightOfString(cell(cells[i]), { width: w - 12 })),
-      ) + 6;
+    // Align each column's operators in one gutter, independently of digit count.
+    const numberWidth = columns.map(([, w], i) => rows.reduce((largest, row) => {
+      const cell = row[i];
+      return cell && typeof cell === 'object'
+        ? Math.max(largest, Math.min(w - 27, style(8, ink).widthOfString(cell.value)))
+        : largest;
+    }, 0));
+    const content = cell => cell && typeof cell === 'object'
+      ? [cell.value, cell.detail].filter(Boolean).join('\n') : String(cell ?? '');
+    const heights = cells => Math.max(...columns.map(([, w], i) =>
+      style(8, ink).heightOfString(content(cells[i]), { width: w - 12 }))) + 6;
     let rowIndex = 0;
     function draw(cells, header = false) {
       const h = heights(cells);
@@ -107,7 +116,14 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
       }
       let x = left;
       columns.forEach(([, w, align], i) => {
-        text(cell(cells[i]), x + 6, y + 3, w - 12, { size: 8, align, color: header ? muted : ink });
+        const cell = cells[i];
+        if (!header && cell && typeof cell === 'object') {
+          const opX = x + w - 18 - numberWidth[i];
+          text(cell.sign, opX, y + 3, 9, {size: 8, align: 'center'});
+          text(content(cell), x + 6, y + 3, w - 12, {size: 8, align: 'right'});
+        } else {
+          text(content(cell), x + 6, y + 3, w - 12, {size: 8, align, color: header ? muted : ink});
+        }
         x += w;
       });
       y += h;
@@ -156,25 +172,38 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
   ]);
   y = Math.max(tenantEnd, propertyEnd) + 8;
   const invoice = invoiceAmounts(current);
-  const balanceTitle = 'Invoice Amount';
+  const paid = invoice.receipts.reduce((sum, receipt) => sum + receipt.amount, 0);
+  const balance = invoice.subtotal - paid;
+  const showStamp = stamp && !['Unpaid','Amount due'].includes(stamp.label);
   const closed = stamp?.label === 'Closed without payment';
-  const cardHeight = closed ? 76 : 52;
-  doc.rect(left, y, width, cardHeight).fill(stripe);
+  const stampWidth = closed ? 208 : 127;
+  const stampHeight = closed ? 62 : 39;
+  const termsWidth = width - (showStamp ? stampWidth + 38 : 24);
+  const payableLine = 'Invoice Payable From  ' + displayValue(payableFrom);
+  const dueLine = 'Due Date  ' + displayValue(dateLabel(dueDate));
+  const termsHeight = style(8.5, muted).heightOfString(payableLine, {width: termsWidth})
+    + style(8.5, muted).heightOfString(dueLine, {width: termsWidth}) + 3;
+  const cardHeight = 59 + Math.max(termsHeight, showStamp ? stampHeight : 0);
+  fit(cardHeight + 12);
+  doc.roundedRect(left, y, width, cardHeight, 4).fill('#e5edf4');
   doc.rect(left, y, 3, cardHeight).fill(accent);
-  label((provisional ? 'Provisional · ' : '') + balanceTitle, left + 12, y + 5, 185);
-  text('PKR ' + amount(invoice.subtotal), left + 12, y + 19, width * 0.55, {
-    size: 22,
-    face: serif,
+  const metrics = [[provisional ? 'Provisional · Invoice Amount' : 'Invoice Amount', invoice.subtotal],
+    ['Payment Received', paid], ['Balance', balance]];
+  metrics.forEach(([caption, value], i) => {
+    const x = left + 12 + i * width / 3;
+    const span = width / 3 - 20;
+    label(caption, x, y + 7, span);
+    const valueText = 'PKR ' + amount(value);
+    const size = Math.min(18, 18 * span / style(18, ink, serif).widthOfString(valueText));
+    text(valueText, x, y + 22, span, {size, face: serif});
   });
-  label('Due date  ' + displayValue(dateLabel(dueDate)), closed ? left + 12 : left + width * 0.45, y + (closed ? 48 : 32), closed ? width * 0.45 : width * 0.25);
-  if (stamp && !['Unpaid','Amount due'].includes(stamp.label)) {
-    const color = ({Paid:'#146238','Partially paid':'#146238','Closed without payment':'#a02432'})[stamp.label] ?? ink;
-    const fill = ({Paid:'#e6f4eb','Partially paid':'#e6f4eb','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
-    const seal = stamp.label === 'Partially paid' ? 'PAID' : stamp.label.toUpperCase();
-    const w = closed ? 208 : 127,
-      x = right - w - 12,
-      top = y + 6,
-      h = closed ? 62 : 39;
+  const next = label(payableLine, left + 12, y + 49, termsWidth);
+  label(dueLine, left + 12, next + 3, termsWidth);
+  if (showStamp) {
+    const color = ({Paid:'#146238','Partially paid':'#795600','Closed without payment':'#a02432'})[stamp.label] ?? ink;
+    const fill = ({Paid:'#e6f4eb','Partially paid':'#fff2bf','Closed without payment':'#ffebeb'})[stamp.label] ?? '#ffffff';
+    const seal = stamp.label.toUpperCase();
+    const w = stampWidth, x = right - w - 12, top = y + 49, h = stampHeight;
     doc.save().rotate(closed ? 0 : -3, { origin: [x + w / 2, top + h / 2] });
     doc.roundedRect(x, top, w, h, 3).lineWidth(1.4).fillAndStroke(fill,color);
     doc.strokeColor(color)
@@ -190,22 +219,26 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
     doc.restore();
   }
   y += cardHeight + 13;
+  const signed = (value, format = amount, operator, detail) => ({
+    sign: operator ?? (value < 0 ? '−' : value > 0 ? '+' : ''),
+    value: format(Math.abs(value)), detail,
+  });
   const columns = [['Description', width - 130], ['PKR', 130, 'right']];
-  table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, amount(row.amount)]));
+  table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, signed(row.amount)]));
   fit(38);
   line(y, accent);
   text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, face: serif});
   text('PKR ' + amount(invoice.subtotal), right - 165, y + 5, 155, {size: 15, align: 'right'});
   y += 40;
   table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
-    ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), amount(row.amount)]),
-    ['', '', 'Total payments', amount(current.paid)],
+    ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), signed(invoice.receipts.length === 1 ? -row.amount : row.amount)]),
+    ...(invoice.receipts.length > 1 ? [['', '', 'Total payments', signed(-paid)]] : []),
   ]);
   fit(34);
   doc.rect(left, y, width, 30).fill(balanceFill);
   doc.rect(left, y, 2.5, 30).fill(accent);
-  text('Carried Forward', left + 9, y + 5, width - 180, {size: 16, face: serif});
-  text('PKR ' + amount(invoice.subtotal - current.paid), right - 180, y + 3, 170, {size: 16, align: 'right'});
+  text('Balance', left + 9, y + 5, width - 180, {size: 16, face: serif});
+  text('PKR ' + amount(balance), right - 180, y + 3, 170, {size: 16, align: 'right'});
   y += 38;
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
@@ -224,7 +257,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
               [
                 part.label,
                 part.method === 'equal' ? '1 of ' + part.targets.length : target.weight / 100 + '%',
-                amount(part.amount),
+                signed(part.amount),
               ],
             ],
           );
@@ -244,18 +277,18 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
             : ''),
         [
           ['Meter', width - 324],
-          ['Previous' + (opened && opened !== closedOn ? '\n' + opened : ''), 88],
-          ['Current' + (closedOn && opened !== closedOn ? '\n' + closedOn : ''), 88],
-          [part.meters.some(m => m.parent) ? 'Net used¹' : 'Used', 60, 'right'],
+          ['Current Reading' + (closedOn && opened !== closedOn ? '\n' + closedOn : ''), 88, 'right'],
+          ['Previous Reading' + (opened && opened !== closedOn ? '\n' + opened : ''), 88, 'right'],
+          [part.meters.some(m => m.parent) ? 'Units Consumed¹' : 'Units Consumed', 60, 'right'],
           [part.meters.some((m) => m.parent) ? 'Net cost¹ (PKR)' : 'Cost (PKR)', 88, 'right'],
         ],
         [...rows.map(({ meter: m, used, cost }) => [
           m.label,
-          [reading(m.opening), opened ? '' : dateLabel(m.openedOn)].filter(Boolean).join('\n'),
-          [reading(m.closing), closedOn ? '' : dateLabel(m.closedOn)].filter(Boolean).join('\n'),
-          reading(used),
-          amount(cost),
-        ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', reading(Math.round(usage * 1000)), amount(rows.reduce((sum, row) => sum + row.cost, 0))]],
+          signed(m.closing, reading, m.closing ? '+' : '', closedOn ? '' : dateLabel(m.closedOn)),
+          signed(m.opening, reading, m.opening ? '−' : '', opened ? '' : dateLabel(m.openedOn)),
+          signed(used, reading, '='),
+          signed(cost),
+        ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', signed(Math.round(usage * 1000), reading, '='), signed(rows.reduce((sum, row) => sum + row.cost, 0))]],
       );
       fit(42);
       y =
@@ -294,7 +327,7 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
           meter.split === 'percent'
             ? amount(cost) + ' × ' + fraction
             : amount(cost) + ' ÷ ' + meter.targets.length + ' shares',
-          amount(share),
+          signed(share),
         ]),
       );
     }
@@ -312,16 +345,16 @@ export function renderInvoice({ lease, current, note, dueDate, paymentInstructio
         ['PKR', 92, 'right'],
       ],
       [
-        ['', 'Previously held', '', amount(opening)],
+        ['', 'Previously held', '', signed(opening)],
         ...activity.map((e) => [
           dateLabel(e.occurred_on),
           { funded:'From bill payment', applied:'Applied to bill', received: 'Deposit received', returned: 'Deposit returned', deducted: 'Expense deducted' }[
             e.kind
           ],
           e.note,
-          amount(change(e)),
+          signed(change(e)),
         ]),
-        ['', 'Held at month end', '', amount(opening + activity.reduce((s, e) => s + change(e), 0))],
+        ['', 'Held at month end', '', signed(opening + activity.reduce((s, e) => s + change(e), 0))],
       ],
     );
   }

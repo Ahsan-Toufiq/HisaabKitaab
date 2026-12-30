@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {renderInvoice} from '../src/invoice.js';
+import {invoiceAmounts,renderInvoice} from '../src/invoice.js';
 
 test('invoice header retains labels and distinguishes missing details from supplied values', async () => {
   const lease = { resident: 'Example Tenant', property: 'Example Court', label: 'Flat 3', organization: 'Example' };
@@ -13,7 +13,7 @@ test('invoice header retains labels and distinguishes missing details from suppl
       details: present ? {cnic: '00000-0000000-0', phone: '+92 000 0000000'} : {},
     });
     const text = execFileSync('pdftotext',['-layout','-','-'],{input:pdf, encoding:'utf8'});
-    for (const [label, value] of [['CNIC','00000-0000000-0'],['Phone','+92 000 0000000'],['Floor','First floor'],['Address','Example Avenue'],['Due date','10 Dec 2026']]) {
+    for (const [label, value] of [['CNIC','00000-0000000-0'],['Phone','+92 000 0000000'],['Floor','First floor'],['Address','Example Avenue'],['Due Date','10 Dec 2026']]) {
       assert.ok(text.split('\n').some(line => line.replace(/\s+/g,' ').includes(label+' '+(present ? value : '—'))),label);
     }
   }
@@ -48,13 +48,14 @@ test('the headline, itemized adjustments and payment total reconcile to a signed
   assert.match(text,/Invoice Amount PKR 700.00/);
   assert.doesNotMatch(text,/Total (positive|negative) amounts/i);
   assert.match(text,/Motor reimbursement/);
-  assert.match(text,/Total payments 900.00/);
-  assert.match(text,/Carried Forward PKR [−-]\s*200.00/);
+  assert.doesNotMatch(text,/Total payments/);
+  assert.match(text,/Payment received [−-]\s*900.00/);
+  assert.match(text,/Balance PKR [−-]\s*200.00/);
   assert.match(text,/PAID/);
-  assert.doesNotMatch(text,/PARTIALLY|Advance credit/);
+  assert.match(text,/PARTIALLY PAID/);
 });
 
-test('invoice amounts show a minus only for negative balances', async () => {
+test('invoice table entries are signed while headline balances use standard amounts', async () => {
   for (const [paid, expected] of [[0, '6,884.74'], [688474, '0.00'], [688475, '-0.01']]) {
     const pdf = await renderInvoice({
       lease: {resident: 'Tenant', property: 'Building', label: '3'},
@@ -62,8 +63,25 @@ test('invoice amounts show a minus only for negative balances', async () => {
         activity: paid ? [{kind: 'payment', amount: paid, received_on: '2026-12-18'}] : []},
     });
     const text = execFileSync('pdftotext', ['-layout', '-', '-'], {input: pdf, encoding: 'utf8'}).replace(/ +/g, ' ');
-    assert.ok(text.includes('Rent 6,884.74'));
-    assert.ok(text.includes('Carried Forward PKR ' + expected));
-    assert.doesNotMatch(text, /[+]\s*\d/);
+    assert.ok(/Rent \+\s*6,884.74/.test(text));
+    assert.ok(text.includes('Balance PKR ' + expected));
+    if (!paid) assert.doesNotMatch(text,/^Payments$/m);
   }
+});
+
+
+test('multiple receipts show positive lines and one deduction, with rent before the previous balance', async () => {
+  const current = {
+    month:'2026-12', opening:-20000, paid:100000,
+    items:[{title:'Lift',kind:'shared',amount:5000},{title:'Base rent',kind:'rent',amount:140000}],
+    activity:[{kind:'payment',amount:60000,received_on:'2026-12-02',method:'Cash'},
+      {kind:'payment',amount:40000,received_on:'2026-12-07',method:'Bank'}],
+  };
+  assert.deepEqual(invoiceAmounts(current).lines.map(row=>row.title),['Base rent','Previous Balance','Lift']);
+  const pdf=await renderInvoice({current,lease:{resident:'Example',property:'Court',label:'A'}});
+  const text=execFileSync('pdftotext',['-layout','-','-'],{input:pdf,encoding:'utf8'}).replace(/ +/g,' ');
+  assert.match(text,/Payment received \+\s*600.00/);
+  assert.match(text,/Payment received \+\s*400.00/);
+  assert.match(text,/Total payments [−-]\s*1,000.00/);
+  assert.match(text,/Balance PKR 650.00/);
 });

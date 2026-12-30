@@ -17,6 +17,7 @@ export const propertyFields = z.object({
   name,
   address: note,
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
+  payableFrom: z.string().trim().max(120).optional(),
   paymentInstructions: note.optional(),
 });
 export const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/, 'Enter your workspace code, for example orchard-properties-a1b2c3d4.');

@@ -183,12 +183,13 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   const currentBill = await request(ledgerPath + month, { token: aliceToken });
   assert.equal(currentBill.dueDate, null);
   assert.equal(currentBill.paymentInstructions, '');
-  const propertyUpdate = {name:'North Wing',address:'Street 2',dueDay:31,paymentInstructions:'Pay by bank transfer.\nUse your unit as the reference.'};
+  const propertyUpdate = {name:'North Wing',address:'Street 2',dueDay:31,payableFrom:'First day of each month',paymentInstructions:'Pay by bank transfer.\nUse your unit as the reference.'};
   await patch(propertyPath, staff, propertyUpdate, 403);
   await patch(propertyPath, admin, {...propertyUpdate,dueDay:32}, 422);
   await patch(propertyPath, admin, propertyUpdate);
   await patch(propertyPath, admin, {name:'North Wing',address:'Street 2'});
   const february = await request(ledgerPath + month, { token: aliceToken });
+  assert.equal(february.payableFrom, propertyUpdate.payableFrom);
   assert.equal(february.dueDate,'2025-02-28');
   assert.equal(february.overdue,true);
   assert.ok(february.statementMonths.includes('2025-03'));
@@ -458,6 +459,12 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     assert.equal((await request(collection,{token:outsider})).count,0);
     await request(collection,{token:aliceToken,status:403});
     await patch(path,admin,{end:'2025-01',moveOut:'2025-02-05',utilities:'incoming'});
+    assert.equal((await request(collection,{token:admin})).count,0);
+    for (const scope of ['all','former']) {
+      const former=await request(collection+'&tenancy='+scope,{token:admin});
+      assert.equal(former.count,1);
+      assert.equal(former.totalDue,70000);
+    }
     const next={...bill,month:'2025-02',reuseFrom:first.id};
     const later=await post('/shared-bills',staff,await checked(next),201,randomUUID());
     assert.match((await request('/shared-bills/'+later.id,{token:admin})).shares[0].recipient,/incoming/);

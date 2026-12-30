@@ -2,12 +2,12 @@ import { ListFilter } from 'lucide-react';
 import { useResource, type Page, type Property, type Unit } from './api';
 import { Feedback, Label, PagedFooter, useList } from './ui';
 
-export const emptyFilters = { property: '', unit: '', tenant: '', status: 'all', overdue: false };
+export const emptyFilters = { property: '', unit: '', tenant: '', status: 'all', overdue: false, tenancy: 'current' };
 export type CollectionFilters = typeof emptyFilters;
 
 const statuses = {
   all: 'All statuses', due: 'Amount due', unpaid: 'Unpaid', partial: 'Partially paid',
-  paid: 'Paid in full', credit: 'Overpaid', draft: 'Pending entries',
+  paid: 'Paid', credit: 'Overpaid', draft: 'Pending entries',
 };
 
 export function LedgerFilters({ filters, change, token, revision,scopeOnly=false }: {
@@ -49,7 +49,14 @@ export function LedgerFilters({ filters, change, token, revision,scopeOnly=false
         {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></Label>}
       <div className="filter-actions">
-        {!scopeOnly && <label><input type="checkbox" checked={filters.overdue} onChange={e => update({overdue: e.target.checked})}/> Overdue only</label>}
+        {!scopeOnly && <div className="tenancy-filter">
+          <label><input type="checkbox" checked={filters.overdue} onChange={e => update({overdue: e.target.checked})}/> Overdue only</label>
+          <label><input type="checkbox" checked={filters.tenancy !== 'current'}
+            onChange={e => update({tenancy: e.target.checked ? 'all' : 'current'})}/> Include former tenants</label>
+          {filters.tenancy !== 'current' && <select aria-label="Tenants to display" value={filters.tenancy} onChange={e => update({tenancy:e.target.value})}>
+            <option value="all">Current and former tenants</option><option value="former">Former tenants only</option>
+          </select>}
+        </div>}
         {selected > 0 && <button className="text-button" onClick={() => change(emptyFilters)}>Clear filters</button>}
       </div>
     </div>

@@ -58,7 +58,7 @@ test('invoice due date is inclusive; partial seal uses latest payment date', () 
     settlement(
       {
         ...s,
-        paid: 80,
+        balance: -50001, paid: 80,
         activity: [payment('2026-01', 50), { ...payment('2026-01', 30), received_on: '2026-01-07' }],
       },
       '2026-01-20',

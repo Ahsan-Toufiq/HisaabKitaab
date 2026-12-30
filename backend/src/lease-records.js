@@ -29,13 +29,13 @@ export async function checkStay(db,org,unit,start,end,except=null){
 }
 export function registerLeaseRecords(router, pool, mutation) {
   mutation(router, pool, 'patch', '/properties/:id', 'admin', propertyFields, async (db, org, body, id) => {
-    const { name, address, dueDay, paymentInstructions } = body;
+    const { name, address, dueDay, paymentInstructions, payableFrom } = body;
     required(await db.query(`UPDATE hisaab_kitaab.properties SET name=$3,address=$4,
       due_day=CASE WHEN $5 THEN $6 ELSE due_day END,
-      payment_instructions=coalesce($7,payment_instructions)
+      payment_instructions=coalesce($7,payment_instructions), payable_from=coalesce($8,payable_from)
       WHERE org_id=$1 AND id=$2 RETURNING id`,
-    [org, id, name, address, dueDay !== undefined, dueDay ?? null, paymentInstructions ?? null]));
-    return { event: 'property.updated', details: { id, name, address, dueDay, paymentInstructionsUpdated: paymentInstructions !== undefined } };
+    [org, id, name, address, dueDay !== undefined, dueDay ?? null, paymentInstructions ?? null, payableFrom ?? null]));
+    return { event: 'property.updated', details: { id, name, address, dueDay, payableFrom, paymentInstructionsUpdated: paymentInstructions !== undefined } };
   });
   mutation(router, pool, 'patch', '/units/:id', 'admin', z.object({ label: name, floor:z.string().trim().max(80).optional() }), async (db, org, body, id) => {
     required(await db.query('UPDATE hisaab_kitaab.units SET label=$3,floor=coalesce($4,floor) WHERE org_id=$1 AND id=$2 RETURNING id', [org,id,body.label,body.floor]));

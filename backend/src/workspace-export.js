@@ -16,7 +16,7 @@ const catalog = {
     users:'id,org_id,lease_id,name,login,role,permissions,active',
   },
   tenancy: {
-    properties:'id,org_id,name,address,due_day,payment_instructions',
+    properties:'id,org_id,name,address,due_day,payable_from,payment_instructions',
     units:'id,org_id,property_id,label,floor',
     leases:'id,org_id,property_id,unit_id,resident,start_month,end_month,cnic,phone,move_in,move_out,deposit_agreed,opening_balance,opening_deposit_held',
     rent_terms:'org_id,lease_id,effective_month,amount',

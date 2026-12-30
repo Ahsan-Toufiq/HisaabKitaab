@@ -11,7 +11,11 @@ test('a month retains its own settlement date and provisional entries cannot rec
   };
   assert.deepEqual(settlement(statement,'2026-03-01'), {label:'Paid',date:'2026-02-10'});
   assert.equal(settlement({...statement, status:'draft'},'2026-03-01').label,'Pending entries');
-  assert.equal(settlement({...statement,balance:-1},'2026-03-01').label,'Partially paid');
+  for (const shortfall of [1, 49999, 50000]) {
+    assert.deepEqual(settlement({...statement,balance:-shortfall},'2026-03-01'),{label:'Paid',date:'2026-02-10'});
+  }
+  assert.equal(settlement({...statement,balance:-50001},'2026-03-01').label,'Partially paid');
+  assert.equal(settlement({...statement,balance:-50000,status:'draft'},'2026-03-01').label,'Pending entries');
   assert.equal(settlement({...statement,balance:-1,paid:0,supplierCredits:0},'2026-03-01').label,'Closed without payment');
 });
 

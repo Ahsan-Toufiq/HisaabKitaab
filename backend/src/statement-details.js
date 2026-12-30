@@ -2,14 +2,17 @@ import { meterBuckets } from './shared-allocation.js';
 import { allocate } from './billing.js';
 import { required } from './errors.js';
 
+// All ledger amounts are integer paisa. This allowance affects the displayed status only.
+const paidTolerance = 500 * 100;
+
 export function settlement(statement, today, dueDate = null) {
   const { balance, paid, month } = statement;
-  if (statement.status === 'draft' && balance >= 0) return { label: 'Pending entries', date: null };
+  if (statement.status === 'draft' && (balance >= 0 || (paid > 0 && balance >= -paidTolerance))) return { label: 'Pending entries', date: null };
   const paidAny = paid > 0;
   if (balance < 0)
     return {
       label: paidAny
-        ? 'Partially paid'
+        ? (balance >= -paidTolerance ? 'Paid' : 'Partially paid')
         : (dueDate ? dueDate < today : month < today.slice(0, 7))
           ? 'Closed without payment'
           : 'Amount due',
