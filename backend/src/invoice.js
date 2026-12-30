@@ -14,7 +14,7 @@ const muted = '#526077';
 const accent = '#7792aa';
 const stripe = '#f8fafc';
 const headerFill = '#f0f4f7';
-const balanceFill = '#dfebf3';
+const summaryFill = '#d3e2ed';
 const rule = '#cfd9e1';
 
 export function invoiceAmounts(current) {
@@ -211,7 +211,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
     const x = left + i * (cardWidth + gap);
     const span = cardWidth - 20;
     doc.roundedRect(x, y, cardWidth, metricsHeight, 4).lineWidth(0.7)
-      .fillAndStroke(i === 0 ? balanceFill : '#ffffff', i === 0 ? accent : rule);
+      .fillAndStroke(summaryFill, accent);
     label(caption, x + 10, y + 6, span);
     const valueText = 'PKR ' + amount(value);
     const size = Math.min(18, 18 * span / style(18, ink, serif).widthOfString(valueText));
@@ -245,21 +245,24 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
   });
   const columns = [['Description', width - 130], ['PKR', 130, 'right']];
   table('Rent and Adjustments', columns, invoice.lines.map(row => [row.title, signed(row.amount)]));
-  fit(38);
-  line(y, accent);
-  text('Invoice Amount', left + 9, y + 5, width - 170, {size: 15, face: serif});
-  text('PKR ' + amount(invoice.subtotal), right - 165, y + 5, 155, {size: 15, align: 'right'});
-  y += 40;
+  function totalRow(caption, value, size) {
+    const height = 32;
+    const amountWidth = width / 2 - 10;
+    const formatted = 'PKR ' + amount(value);
+    const amountSize = Math.min(size, size * amountWidth / style(size, ink).widthOfString(formatted));
+    fit(height + 8);
+    doc.rect(left, y, width, height).fill(summaryFill);
+    doc.rect(left, y, 2.5, height).fill(accent);
+    text(caption, left + 9, y + 6, width / 2 - 16, {size, face: serif});
+    text(formatted, right - 10 - amountWidth, y + 4, amountWidth, {size: amountSize, align: 'right'});
+    y += height + 8;
+  }
+  totalRow('Invoice Amount', invoice.subtotal, 18);
   table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
     ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), signed(invoice.receipts.length === 1 ? -row.amount : row.amount)]),
     ...(invoice.receipts.length > 1 ? [['', '', 'Total payments', signed(-paid)]] : []),
   ]);
-  fit(34);
-  doc.rect(left, y, width, 30).fill(balanceFill);
-  doc.rect(left, y, 2.5, 30).fill(accent);
-  text('Balance', left + 9, y + 5, width - 180, {size: 16, face: serif});
-  text('PKR ' + amount(balance), right - 180, y + 3, 170, {size: 16, align: 'right'});
-  y += 38;
+  totalRow('Balance', balance, 16);
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
     for (const part of bill.parts) {
