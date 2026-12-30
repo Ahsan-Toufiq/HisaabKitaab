@@ -1,5 +1,5 @@
 import { ListFilter } from 'lucide-react';
-import { useResource, type Page, type Property, type Unit } from './api';
+import { useInvoiceRevisionAvailable, useResource, type Page, type Property, type Unit } from './api';
 import { Feedback, Label, PagedFooter, useList } from './ui';
 
 export const emptyFilters = { property: '', unit: '', tenant: '', status: 'all', overdue: false, tenancy: 'current' };
@@ -16,6 +16,7 @@ export function LedgerFilters({ filters, change, token, revision,scopeOnly=false
   token: string;
   revision: number;
 }) {
+  const canFilterTenancy = useInvoiceRevisionAvailable(!scopeOnly);
   const propertiesPage = useList();
   const unitsPage = useList();
   const properties = useResource<Page<Property>>('/properties?' + propertiesPage.params, token, revision);
@@ -51,9 +52,9 @@ export function LedgerFilters({ filters, change, token, revision,scopeOnly=false
       <div className="filter-actions">
         {!scopeOnly && <div className="tenancy-filter">
           <label><input type="checkbox" checked={filters.overdue} onChange={e => update({overdue: e.target.checked})}/> Overdue only</label>
-          <label><input type="checkbox" checked={filters.tenancy !== 'current'}
-            onChange={e => update({tenancy: e.target.checked ? 'all' : 'current'})}/> Include former tenants</label>
-          {filters.tenancy !== 'current' && <select aria-label="Tenants to display" value={filters.tenancy} onChange={e => update({tenancy:e.target.value})}>
+          {canFilterTenancy && <label><input type="checkbox" checked={filters.tenancy !== 'current'}
+            onChange={e => update({tenancy: e.target.checked ? 'all' : 'current'})}/> Include former tenants</label>}
+          {canFilterTenancy && filters.tenancy !== 'current' && <select aria-label="Tenants to display" value={filters.tenancy} onChange={e => update({tenancy:e.target.value})}>
             <option value="all">Current and former tenants</option><option value="former">Former tenants only</option>
           </select>}
         </div>}

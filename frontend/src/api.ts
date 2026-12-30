@@ -100,6 +100,13 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
     loading: Boolean(path && result?.key !== key) };
 }
 
+// The static frontend and invoice API deploy independently.
+export function useInvoiceRevisionAvailable(enabled = true) {
+  const health = useResource<{ version: string }>(enabled ? '/health' : null, '');
+  const [major, minor, patch] = (health.data?.version ?? '').split('.').map(Number);
+  return major > 0 || minor > 9 || (minor === 9 && patch >= 7);
+}
+
 export const can = (user: User, ability: Ability) => user.role === 'admin' || user.permissions.includes(ability);
 export { money } from './money';
 export const monthNow = () => new Intl.DateTimeFormat('sv-SE',

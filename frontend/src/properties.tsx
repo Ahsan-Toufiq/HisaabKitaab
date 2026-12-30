@@ -4,7 +4,7 @@ import { PropertyHistory } from './property-history';
 import { IdentityFiles,TenancyFinance } from './tenancy-finance';
 import { useState } from 'react';
 import { Building2, ChevronRight, DoorOpen, Plus } from 'lucide-react';
-import { can,identityFile, money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
+import { can,identityFile, useInvoiceRevisionAvailable, money, monthLabel, save, useResource, type Page, type Property, type Session, type Unit } from './api';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, SearchField, useList, value } from './ui';
 
 export type ScreenProps = {
@@ -14,6 +14,7 @@ export type ScreenProps = {
 export function Properties({ session, month, revision, refresh, notify }: ScreenProps) {
   const list = useList();
   const token = session.token;
+  const hasInvoiceTerms = useInvoiceRevisionAvailable(session.user.role === 'admin');
   const properties = useResource<Page<Property>>('/properties?' + list.params, token, revision);
   const [chosen, choose] = useState<string>();
   const selected = properties.data?.rows.find(row => row.id === chosen) ?? properties.data?.rows[0];
@@ -42,7 +43,7 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
       <EditForm submit={async form => {
         const day = value(form, 'dueDay');
         const body = { name: value(form, 'name'), address: value(form, 'address'),
-          payableFrom: value(form, 'payableFrom'), dueDay: day ? Number(day) : null, paymentInstructions: value(form, 'paymentInstructions') };
+          payableFrom: form.has('payableFrom') ? value(form, 'payableFrom') : newProperty === 'new' ? '' : newProperty.payableFrom, dueDay: day ? Number(day) : null, paymentInstructions: value(form, 'paymentInstructions') };
         if (newProperty === 'new') {
           const result = await save<{ id: string }>('/properties', token, 'POST', body);
           list.setSearch(''); list.change(1); choose(result.id);
@@ -51,9 +52,9 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
       }}>
         <Label title="Property name"><input name="name" defaultValue={newProperty === 'new' ? '' : newProperty.name} maxLength={120} required/></Label>
         <Label title="Address"><textarea name="address" defaultValue={newProperty === 'new' ? '' : newProperty.address} maxLength={500}/></Label>
-        <Label title="Invoice payable from (optional)" hint="Printed on invoices, for example, the first day of each month.">
+        {hasInvoiceTerms && <Label title="Invoice payable from (optional)" hint="Printed on invoices, for example, the first day of each month.">
           <input name="payableFrom" maxLength={120} defaultValue={newProperty === 'new' ? '' : newProperty.payableFrom}/>
-        </Label>
+        </Label>}
         <Label title="Monthly due day (optional)" hint="Choose 1–31. Shorter months use their last day.">
           <input type="number" name="dueDay" min={1} max={31} step={1} defaultValue={newProperty === 'new' ? '' : newProperty.dueDay ?? ''}/>
         </Label>

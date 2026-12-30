@@ -43,8 +43,8 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
       <LedgerFilters filters={filters} change={next => { setFilters(next); resetPage(); }} token={session.token} revision={revision}/>
       {leases.data && <p className="quiet">{leases.data.count} ledgers · Outstanding PKR {money(leases.data.totalDue)}</p>}
       <Feedback {...leases} retry={refresh}/>
-      {leases.data?.rows.length === 0 && <Empty title={filtered ? 'No matching tenants' : 'No current tenants for this month'}>
-        {filtered ? 'Try another name or change the filters.' : 'Include former tenants in the filters to see earlier tenancies.'}</Empty>}
+      {leases.data?.rows.length === 0 && <Empty title={filtered ? 'No matching tenants' : 'No tenant ledgers for this selection'}>
+        {filtered ? 'Try another name or change the filters.' : 'Try another billing month or review the ledger filters.'}</Empty>}
       <div className="tenant-list">
         {leases.data?.rows.map(lease => <button key={lease.id} className={'tenant-row' + (active === lease.id ? ' selected' : '')}
           aria-pressed={active === lease.id} onClick={() => {
