@@ -293,6 +293,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
         return first && rows.every(({meter}) => meter[key] === first) ? dateLabel(first) : '';
       };
       const opened = commonDate('openedOn'), closedOn = commonDate('closedOn');
+      const totalCost = rows.reduce((sum, row) => sum + row.cost, 0);
       table(
         bill.title +
           ' · meter readings' + (opened && opened === closedOn ? ' · ' + opened : '') +
@@ -312,7 +313,7 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
           signed(m.opening, reading, m.opening ? '−' : '', opened ? '' : dateLabel(m.openedOn)),
           signed(used, reading, '='),
           signed(cost),
-        ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', signed(Math.round(usage * 1000), reading, '='), signed(rows.reduce((sum, row) => sum + row.cost, 0))]],
+        ]), [part.meters.some(m => m.parent) ? 'Total (net units)' : 'Total', '', '', signed(Math.round(usage * 1000), reading, '='), { sign: '=', value: amount(totalCost) }]],
         rows.filter(({ share }) => share > 0).map(({ meter, cost, fraction, share }) => ({
           caption: 'Your share · ' + meter.label,
           basis: 'PKR ' + amount(cost) + (meter.split === 'percent'

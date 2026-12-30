@@ -22,18 +22,21 @@ test('invoice header retains labels and distinguishes missing details from suppl
 test('individually named meters inform the rate and only billed shares appear in allocation', async () => {
   const meter = (id, label, closing, targets) => ({id,label,parent:null,opening:0,closing,targets,split:'equal'});
   const meters = [
-    {...meter('private','Private reference',60000,[]),calculationOnly:true},
-    meter('shared','Kitchen meter',40000,[{unit:'unit',weight:1}]),
+    {...meter('private','Private reference',114000,[]),calculationOnly:true},
+    meter('shared','Kitchen meter',31000,[{unit:'unit',weight:1}]),
   ];
   const pdf = await renderInvoice({lease:{resident:'Example',organization:'Office',property:'Court',label:'Flat',unit_id:'unit'},
-    current:{month:'2026-12',opening:0,charges:280000,balance:-280000,items:[],activity:[]},
-    details:{bills:[{title:'Gas',total:700000,parts:[{method:'meter',amount:700000,meters}]}]}});
+    current:{month:'2026-12',opening:0,charges:153012,balance:-153012,items:[],activity:[]},
+    details:{bills:[{title:'Gas',total:715700,parts:[{method:'meter',amount:715700,meters}]}]}});
   const text=execFileSync('pdftotext',['-layout','-','-'],{input:pdf,encoding:'utf8'});
   assert.doesNotMatch(text,/Your utility allocation/);
   const [readings, allocation]=text.split('Your share · ');
   assert.match(readings,/Gas · meter readings/);
   assert.match(readings,/Private reference/);
-  assert.match(allocation,/70\.00 per unit/);
+  assert.match(readings,/Private reference[^\n]*\+\s*5,626\.88/);
+  assert.match(readings,/Kitchen meter[^\n]*\+\s*1,530\.12/);
+  assert.match(readings,/Total\s*=\s*145\s*=\s*7,157\.00/);
+  assert.match(allocation,/49\.36 per unit/);
   assert.doesNotMatch(allocation,/Private reference|Rate calculation only/);
   assert.match(allocation,/Kitchen meter/);
 });
