@@ -63,13 +63,22 @@ test('invoice table entries are signed while headline balances use standard amou
   for (const [paid, expected] of [[0, '6,884.74'], [688474, '0.00'], [688475, '-0.01']]) {
     const pdf = await renderInvoice({
       lease: {resident: 'Tenant', property: 'Building', label: '3'},
-      current: {month: '2026-12', opening: 0, paid, items: [{title: 'Rent', amount: 688474}],
-        activity: paid ? [{kind: 'payment', amount: paid, received_on: '2026-12-18'}] : []},
+      current: {month: '2026-12', opening: 0, paid, items: [{title: 'Rent', amount: 841486}],
+        activity: [
+          {kind: 'supplier_credit', note: 'Motor reimbursement', amount: 153012},
+          ...(paid ? [{kind: 'payment', amount: paid, received_on: '2026-12-18'}] : []),
+        ]},
     });
     const text = execFileSync('pdftotext', ['-layout', '-', '-'], {input: pdf, encoding: 'utf8'}).replace(/ +/g, ' ');
-    assert.ok(/Rent \+\s*6,884.74/.test(text));
-    assert.ok(text.includes('Balance PKR ' + expected));
-    if (!paid) assert.doesNotMatch(text,/^Payments$/m);
+    assert.match(text, /Rent \+\s*8,414\.86/);
+    assert.match(text, /Invoice Amount Payment Received Balance/);
+    if (paid) {
+      assert.match(text, /^Payments$/m);
+      assert.ok(text.includes('Balance PKR ' + expected));
+    } else {
+      assert.match(text, /^ *Invoice Amount PKR 6,884\.74$/m);
+      assert.doesNotMatch(text, /^ *Payments$|^ *Balance PKR /m);
+    }
   }
 });
 
@@ -91,7 +100,7 @@ test('multiple receipts show positive lines and one deduction, with rent before 
 });
 
 test('a crowded invoice uses the lower body area and numbers each printed page once', async () => {
-  for (const [count, expectedPages] of [[23, 1], [65, 3]]) {
+  for (const [count, expectedPages] of [[23, 1], [65, 2]]) {
     const items = Array.from({length: count}, (_, i) => ({
       title: 'Charge ' + String(i + 1).padStart(2, '0'), amount: 10000,
     }));

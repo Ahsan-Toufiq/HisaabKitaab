@@ -259,11 +259,13 @@ export function renderInvoice({ lease, current, note, dueDate, payableFrom, paym
     y += height + 8;
   }
   totalRow('Invoice Amount', invoice.subtotal, 18);
-  table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
-    ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), signed(invoice.receipts.length === 1 ? -row.amount : row.amount)]),
-    ...(invoice.receipts.length > 1 ? [['', '', 'Total payments', signed(-paid)]] : []),
-  ]);
-  totalRow('Balance', balance, 16);
+  if (invoice.receipts.length > 0) {
+    table('Payments', [['Date', 77], ['Method', 92], ['Description', width - 259], ['PKR', 90, 'right']], [
+      ...invoice.receipts.map(row => [dateLabel(row.received_on), row.method, row.note || (row.kind === 'deposit_payment' ? 'Deposit received' : 'Payment received'), signed(invoice.receipts.length === 1 ? -row.amount : row.amount)]),
+      ...(invoice.receipts.length > 1 ? [['', '', 'Total payments', signed(-paid)]] : []),
+    ]);
+    totalRow('Balance', balance, 16);
+  }
   for (const bill of details?.bills ?? []) {
     if(bill.provider){fit(24);y=text('Provider · '+bill.provider,left,y,width,{size:10})+6;}
     for (const part of bill.parts) {
