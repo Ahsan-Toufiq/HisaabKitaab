@@ -49,6 +49,12 @@ export class ApiError extends Error {
   }
 }
 
+type WorkspaceTransport = (path:string, options:RequestInit, headers:Headers)=>Promise<Response>;
+let localTransport:WorkspaceTransport|undefined;
+// The public demo installs its document-local transport before mounting React.
+// All requests, including unauthenticated health checks, stay in that worker.
+export function installLocalWorkspaceTransport(transport:WorkspaceTransport) { localTransport=transport; }
+
 export async function request(path: string, token?: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
   const cookie=token?.startsWith('cookie:');
@@ -58,7 +64,7 @@ export async function request(path: string, token?: string, options: RequestInit
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   let response: Response;
   try {
-    response = await fetch((firstParty?'/api/hk':base) + path, { ...options, headers, credentials: firstParty?'same-origin':'omit', cache: 'no-store' });
+    response = localTransport ? await localTransport(path,options,headers) : await fetch((firstParty?'/api/hk':base) + path, { ...options, headers, credentials: firstParty?'same-origin':'omit', cache: 'no-store' });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'Cannot reach the ledger. Check your connection and try again.');

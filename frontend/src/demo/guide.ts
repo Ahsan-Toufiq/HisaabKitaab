@@ -3,6 +3,7 @@ export const views = [
   'Properties',
   'Billing desk',
   'Ledgers',
+  'Logs & exports',
 ] as const;
 export type View = (typeof views)[number];
 type Stop = {
@@ -19,7 +20,7 @@ const portfolio: Stop = {
   instruction:
     'Filter the dashboard by property. Watch collections, balances and occupancy change together.',
   example:
-    'If receipts look low, narrow the report to one building before following up with its tenants.',
+    'Choose the previous year for a full collection trend, then return to this year and filter by building.',
 };
 const properties: Stop = {
   view: 'Properties',
@@ -44,9 +45,9 @@ const leases: Stop = {
   target: 'lease',
   title: 'Move a tenant into a vacant unit',
   instruction:
-    'Find a vacant unit and choose Add lease. Save a fictional tenant to open their June ledger.',
+    'Choose a vacant unit, then Move tenant in. Set its billing start and save a fictional tenancy.',
   example:
-    'Try Flat 202 in Garden Court. Its first rent charge appears as soon as you save the practice lease.',
+    'Try Flat 202 in Garden Court. Open the unit and choose Move tenant in to set the move-in date and rent.',
 };
 const rules: Stop = {
   view: 'Billing desk',
@@ -55,7 +56,7 @@ const rules: Stop = {
   instruction:
     'Open New charge rule to try a monthly fee for the occupied units in a building.',
   example:
-    'A building maintenance fee can repeat. Here you can try its June posting and follow it into a tenant’s statement.',
+    'A building maintenance fee can repeat. Here you can try its first posting and follow it into a tenant’s statement.',
 };
 const meter: Stop = {
   view: 'Billing desk',
@@ -71,7 +72,7 @@ const history: Stop = {
   target: 'history',
   title: 'Check the meter arithmetic',
   instruction:
-    'Expand a posted bill to trace the previous reading, new reading and cost for each unit.',
+    'Open a posted supplier bill to trace the previous reading, new reading and cost for each unit.',
   example:
     'When a tenant asks about a higher utility charge, you can point to the consumption behind it.',
 };
@@ -82,7 +83,7 @@ const ledger: Stop = {
   instruction:
     'Pick a tenant and a statement month. Follow the opening balance through rent, shared bills and payments.',
   example:
-    'A June opening balance carries the previous month’s closing position. An overpayment appears as a negative balance.',
+    'An opening balance carries the previous month’s closing position. An overpayment appears as a negative balance.',
 };
 const payment: Stop = {
   view: 'Ledgers',
@@ -98,11 +99,11 @@ const invoice: Stop = {
   target: 'invoice',
   title: 'Take the statement with you',
   instruction:
-    'Open the invoice for the selected tenant and month. Use Print / save PDF to keep a copy.',
+    'Use Download PDF on the tenant statement to issue an itemised invoice for this month.',
   example:
     'The invoice separates monthly charges from money received, so a tenant can reconcile the closing balance.',
 };
-export const tours = {
+export const tours: Record<'overview' | 'detailed', Stop[]> = {
   overview: [portfolio, properties, meter, ledger, invoice],
   detailed: [
     portfolio,
@@ -115,26 +116,23 @@ export const tours = {
     ledger,
     payment,
     invoice,
+    {
+      view: 'Ledgers',
+      target: 'owner',
+      title: 'Keep owner expenses separate',
+      instruction:
+        'In the Owner register, review property costs, record an expense or export the entries.',
+      example:
+        'A common gate repair can belong to the owner without adding it to any tenant’s bill.',
+    },
+    {
+      view: 'Logs & exports',
+      target: 'logs',
+      title: 'Follow the audit trail',
+      instruction:
+        'Review activity and export a category or the whole sample workspace.',
+      example: 'Try recording a receipt, then find its entry here.',
+    },
   ],
 };
 export type Tour = keyof typeof tours;
-export function locationState() {
-  const params = new URLSearchParams(location.search),
-    name = params.get('tour');
-  const tour: Tour | null =
-    name === 'overview' || name === 'detailed' ? name : null;
-  const step = tour
-    ? Math.min(
-        tours[tour].length - 1,
-        Math.max(0, parseInt(params.get('step') ?? '1', 10) || 1) - 1,
-      )
-    : 0;
-  const view =
-    views.find((v) => v.toLowerCase() === params.get('view')) ?? views[0];
-  return {
-    tour,
-    step,
-    choose: name === 'choose',
-    view: tour ? tours[tour][step].view : view,
-  };
-}

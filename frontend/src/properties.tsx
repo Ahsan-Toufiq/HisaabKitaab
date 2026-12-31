@@ -33,7 +33,7 @@ export function Properties({ session, month, revision, refresh, notify }: Screen
         </button>)}
       </div>
       <PagedFooter list={list} data={properties.data}/>
-      {admin && <button className="button primary" onClick={() => setNewProperty('new')}><Plus size={16}/> Add property</button>}
+      {admin && <button data-guide="property" className="button primary" onClick={() => setNewProperty('new')}><Plus size={16}/> Add property</button>}
     </aside>
     <section className="statement-page">
       {selected ? <PropertyDetail key={selected.id} property={selected} editProperty={() => setNewProperty(selected)} {...{ session, month, revision, refresh, notify }}/>
@@ -82,7 +82,7 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
   return <>
     <header className="statement-heading"><div><div className="eyebrow">Property register</div><h2>{property.name}</h2><p>{property.address}</p></div></header>
     {admin && <div className="button-row"><button className="button" onClick={editProperty}>Edit property</button>
-      <button className="button primary" onClick={() => setEdit('new')}><Plus size={16}/> Add unit</button></div>}
+      <button data-guide="unit" className="button primary" onClick={() => setEdit('new')}><Plus size={16}/> Add unit</button></div>}
     {(property.dueDay || property.payableFrom || property.paymentInstructions) && <section className="line-section">
       <h3>Bill settings</h3>
       {property.payableFrom && <p>Invoice payable from: {property.payableFrom}</p>}
@@ -94,7 +94,7 @@ function PropertyDetail({ property, editProperty, ...props }: ScreenProps & { pr
       <SearchField value={list.search} change={list.setSearch} placeholder="Find a unit"/>
       <Feedback {...units} retry={refresh}/>
       {units.data?.rows.length === 0 && <Empty title="No units found"/>}
-      <div className="unit-tabs">{units.data?.rows.map(unit => <button className="button small" aria-pressed={unit.id === selected?.id}
+      <div className="unit-tabs" data-guide="lease">{units.data?.rows.map(unit => <button className="button small" aria-pressed={unit.id === selected?.id}
         onClick={() => choose(unit.id)} key={unit.id}><DoorOpen size={15}/>{unit.label}</button>)}</div>
       <PagedFooter list={list} data={units.data}/>
     </div>

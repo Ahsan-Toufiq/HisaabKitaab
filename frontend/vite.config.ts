@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { practiceRuntime } from './build/practice-runtime';
 import react from '@vitejs/plugin-react';
 import { workspaceRoutes } from './src/routes.ts';
 
@@ -13,7 +14,24 @@ const protectedPages = [
 const html = (name: string) =>
   fileURLToPath(new URL('./' + name + '.html', import.meta.url));
 export default defineConfig({
+  worker: { format: 'es', plugins: () => [practiceRuntime()] },
   plugins: [
+    practiceRuntime(),
+    {
+      name: 'document-script-policy',
+      apply: 'build',
+      // The worker needs WebAssembly. HTML documents keep the stricter script policy.
+      transformIndexHtml: () => [
+        {
+          tag: 'meta',
+          attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: "script-src 'self'",
+          },
+          injectTo: 'head-prepend',
+        },
+      ],
+    },
     react(),
     {
       name: 'static-workspace-routes',
@@ -44,6 +62,7 @@ export default defineConfig({
     },
   ],
   build: {
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
     rollupOptions: {
       input: {
         public: html('index'),

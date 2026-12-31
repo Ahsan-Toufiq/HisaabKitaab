@@ -26,7 +26,7 @@ export function Billing({ session, month, revision, refresh, notify, mode, setMo
   return <section className="wide-page">
     <div className="section-heading"><div><p className="eyebrow">{monthLabel(month)}</p><h2>Billing desk</h2>
       <p>Enter utility amounts and manage scheduled charges.</p></div>
-      <div className="button-row">{can(session.user,'billing') && <button className="button" onClick={()=>setOneTime(true)}>Add one-time bill</button>}{admin && <button className="button primary" onClick={() => { setRuleType('amount'); open({ kind: 'new' }); }}><Plus size={16}/> New charge rule</button>}</div>
+      <div className="button-row">{can(session.user,'billing') && <button className="button" onClick={()=>setOneTime(true)}>Add one-time bill</button>}{admin && <button data-guide="rules" className="button primary" onClick={() => { setRuleType('amount'); open({ kind: 'new' }); }}><Plus size={16}/> New charge rule</button>}</div>
     </div>
     <LedgerFilters scopeOnly filters={filters} change={f=>{setFilters(f);setPage(1)}} token={token} revision={revision}/>
     <div className="segmented" aria-label="Billing views">

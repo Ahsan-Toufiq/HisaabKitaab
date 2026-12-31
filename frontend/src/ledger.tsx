@@ -143,7 +143,7 @@ function StatementPage({ session, id, month, setMonth, revision, refresh, notify
     </details>}
     {user.role === 'resident' && <TenancyFinance readOnly id={id} token={session.token} revision={revision} refresh={refresh}/>}
     <div className="button-row statement-actions">
-      {can(user, 'payments') && <button className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
+      {can(user, 'payments') && <button data-guide="payment" className="button primary" onClick={() => setAction('payment')}><CircleDollarSign size={17}/> Record payment</button>}
       {can(user, 'billing') && activeLease && <button className="button" onClick={() => { setCount(1); setAction('expenses'); }}><Plus size={16}/> Charge or refund</button>}
       {showPdf && <PdfDownload key={id + month + revision} path={'/leases/' + id + '/invoice?month=' + month} token={session.token}
         filename={'rent-invoice-' + month + '.pdf'} label="Download PDF" issue/>}

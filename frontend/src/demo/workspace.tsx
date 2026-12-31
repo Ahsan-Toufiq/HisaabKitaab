@@ -1,328 +1,285 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ArrowLeft, ArrowRight, Compass, Route } from 'lucide-react';
+import { Workspace } from '../workspace-shell';
+import { Dialog } from '../ui';
+import { practiceRequest } from './client';
+import { installLocalWorkspaceTransport, monthNow, type Session } from '../api';
 import {
-  ArrowLeft,
-  ArrowRight,
-  Building2,
-  Compass,
-  LayoutDashboard,
-  BookOpen,
-  ReceiptText,
-  Route,
-} from 'lucide-react';
-import '@fontsource-variable/manrope';
-import '@fontsource-variable/newsreader';
-import '../style.css';
-import { Brand, Dialog } from '../ui';
-import { ReportView } from '../dashboard/dashboard';
-import { Billing } from './billing';
-import { Ledgers } from './ledger';
-import { Properties } from './properties';
-import {
-  currentMonth,
-  makeReport,
-  readPortfolio,
-  seed,
-  storePortfolio,
-  type Portfolio,
-} from './portfolio';
-import { locationState, tours, views, type View, type Tour } from './guide';
+  clean,
+  paths,
+  section,
+  statementPath,
+  ownerPath,
+  rulesPath,
+} from '../routes';
+import { sampleOrg, sampleUser, firstLease, practiceToken } from './identity';
+import { tours, type Tour, type View } from './guide';
 import './demo.css';
-const icons = [LayoutDashboard, Building2, ReceiptText, BookOpen];
+
+installLocalWorkspaceTransport(practiceRequest);
+const session: Session = {
+  token: practiceToken,
+  user: {
+    id: sampleUser,
+    org_id: sampleOrg,
+    name: 'Sample Landlord',
+    login: 'sample',
+    organization: 'Garden Court Portfolio · Sample',
+    workspace: 'sample',
+    role: 'admin',
+    lease_id: null,
+    permissions: [],
+  },
+};
+const sections: Record<View, string> = {
+  Dashboard: paths.dashboard,
+  Properties: paths.properties,
+  'Billing desk': paths.billing,
+  Ledgers: paths.ledger,
+  'Logs & exports': paths.audit,
+};
+const targets: Record<string, string> = {
+  overview: '.ins-filters',
+  meter: '.workspace-surface .line-section',
+  history: '.shared-desk',
+  statement: '.statement-page, .statement-heading',
+  invoice: '.pdf-download button',
+  owner: '.owner-book',
+  logs: '.workspace-surface .wide-page, .workspace-surface select',
+};
+function read() {
+  const q = new URLSearchParams(location.search),
+    mode = q.get('tour');
+  const tour: Tour | null =
+    mode === 'overview' || mode === 'detailed' ? mode : null;
+  const index = tour
+    ? Math.min(
+        tours[tour].length - 1,
+        Math.max(0, (parseInt(q.get('step') ?? '1', 10) || 1) - 1),
+      )
+    : 0;
+  const stop = tour ? tours[tour][index] : null;
+  const legacy = Object.entries(sections).find(
+    ([name]) => name.toLowerCase() === q.get('view'),
+  )?.[1];
+  const requested = q.get('page') ?? legacy;
+  const tab = requested ? section(clean(requested.split('?')[0])) : null;
+  const fallback = stop
+    ? stop.target === 'owner'
+      ? ownerPath
+      : stop.view === 'Ledgers'
+        ? statementPath(firstLease, monthNow())
+        : stop.target === 'rules'
+          ? rulesPath
+          : sections[stop.view]
+    : paths.dashboard;
+  return {
+    route: tab && tab !== 'accounts' ? requested! : fallback,
+    tour,
+    index,
+    stop,
+    choose: mode === 'choose',
+  };
+}
+function url(route?: string, tour?: Tour | 'choose', index = 0) {
+  const q = new URLSearchParams();
+  if (route && route !== paths.dashboard) q.set('page', route);
+  if (tour) {
+    q.set('tour', tour);
+    if (tour !== 'choose') q.set('step', String(index + 1));
+  }
+  return '/demo' + (q.size ? '?' + q : '');
+}
 function App() {
-  const [data, setData] = useState(readPortfolio),
-    [route, setRoute] = useState(locationState);
-  const [selection, select] = useState({
-      uid: 'garden-0',
-      month: currentMonth,
+  const [state, setState] = useState(() => {
+      const initial = read();
+      const lease = new URLSearchParams(initial.route.split('?')[1]).get(
+        'lease',
+      );
+      if (
+        lease &&
+        !/^bcd70000-0000-4000-8001-0000000000(?:0[1-9]|10|12)$/.test(lease)
+      ) {
+        history.replaceState(null, '', url(paths.ledger));
+        return read();
+      }
+      return initial;
     }),
-    [message, setMessage] = useState('');
-  const [complete, setComplete] = useState(false),
-    [reset, setReset] = useState(false),
-    [generation, setGeneration] = useState(0);
-  const report = useMemo(() => makeReport(data), [data]);
+    [finished, setFinished] = useState(false);
+  const { route, tour, index, stop, choose } = state;
+  function go(path: string) {
+    if (location.pathname + location.search !== path)
+      history.pushState(null, '', path);
+    setState(read());
+    setFinished(false);
+    window.scrollTo(0, 0);
+  }
   useEffect(() => {
     function back() {
-      setRoute(locationState());
-      setComplete(false);
-      setMessage('');
+      setState(read());
+      setFinished(false);
     }
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
-  const stops = route.tour ? tours[route.tour] : null,
-    stop = stops?.[route.step];
+  const findTarget = () => {
+    if (!stop) return null;
+    const area = document.querySelector('.workspace-surface');
+    if (stop.target === 'meter')
+      return (
+        [...(area?.querySelectorAll('button') ?? [])].find(
+          (b) => b.textContent?.trim() === 'Enter readings',
+        ) ?? area?.querySelector('h2')
+      );
+    return (
+      area?.querySelector<HTMLElement>('[data-guide="' + stop.target + '"]') ??
+      area?.querySelector<HTMLElement>(
+        targets[stop.target] ?? '[data-missing]',
+      ) ??
+      area?.querySelector<HTMLElement>('.tenant-row')
+    );
+  };
   useEffect(() => {
-    document.title =
-      (stop ? stop.title : route.view) +
-      ' · Sample workspace · The Estate Journal';
     if (!stop) return;
-    const target = document.querySelector<HTMLElement>(
-      '[data-guide="' + stop.target + '"]',
-    );
-    target?.classList.add('guide-target');
-    return () => target?.classList.remove('guide-target');
-  }, [stop, route.view]);
-  function navigate(view: View, tour: Tour | 'choose' | null = null, step = 0) {
-    const params = new URLSearchParams();
-    if (view !== 'Dashboard') params.set('view', view.toLowerCase());
-    if (tour) params.set('tour', tour);
-    if (tour && tour !== 'choose') params.set('step', String(step + 1));
-    const url = '/demo' + (params.size ? '?' + params : '');
-    if (location.pathname + location.search !== url)
-      history.pushState(null, '', url);
-    setRoute(locationState());
-    setMessage('');
-    setComplete(false);
-    window.scrollTo(0, 0);
-  }
-  function changeStep(i: number) {
-    if (!stops || !route.tour) return;
-    if (i === stops.length) {
-      navigate(route.view);
-      setComplete(true);
-      return;
+    let marked: Element | null = null;
+    function mark() {
+      const next = findTarget() ?? null;
+      if (next === marked) return;
+      marked?.classList.remove('practice-target');
+      marked = next;
+      marked?.classList.add('practice-target');
     }
-    navigate(stops[i].view, route.tour, i);
+    const root = document.querySelector('.workspace-surface');
+    if (!root) return;
+    const observer = new MutationObserver(mark);
+    observer.observe(root, { childList: true, subtree: true });
+    mark();
+    return () => {
+      observer.disconnect();
+      marked?.classList.remove('practice-target');
+    };
+  }, [stop, route]);
+  function step(n: number) {
+    if (!tour) return;
+    if (n >= tours[tour].length) {
+      go(url(route));
+      setFinished(true);
+    } else go(url(undefined, tour, n));
   }
-  function save(next: Portfolio, notice: string) {
-    setData(next);
-    storePortfolio(next);
-    setMessage(notice);
+  function workspaceUrl(next:string) {
+    const withinStep=tour && section(next.split('?')[0])===section(route.split('?')[0]);
+    return withinStep ? url(next,tour,index) : url(next);
   }
-  function openLedger(uid: string, month: string) {
-    select({ uid, month });
-    if (route.view !== 'Ledgers') navigate('Ledgers');
-  }
-  function showTarget() {
-    if (!stop) return;
-    const el = document.querySelector<HTMLElement>(
-      '[data-guide="' + stop.target + '"]',
-    );
-    if (el) {
-      const target =
-        stop.target === 'overview'
-          ? (el.querySelector<HTMLElement>(
-              '.ins-filters label:nth-child(3) select',
-            ) ?? el)
-          : el.matches('button,select,input')
-            ? el
-            : (el.querySelector<HTMLElement>('select,button,summary') ?? el);
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({
-        block: 'center',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches
-          ? 'instant'
-          : 'smooth',
-      });
-    }
-  }
-  return (
-    <div className="demo-shell">
-      <a href="#sample-content" className="demo-skip">
-        Skip to workspace
-      </a>
-      <header className="demo-mast">
-        <a href="/" aria-label="Estate Journal home">
-          <Brand />
-        </a>
-        <span className="demo-label">Sample workspace</span>
-        <a className="demo-access" href="/request-access">
-          Request access <ArrowRight size={15} />
-        </a>
-      </header>
-      <nav aria-label="Workspace modules" className="demo-nav">
-        {views.map((v, i) => {
-          const Icon = icons[i];
-          return (
-            <button
-              key={v}
-              aria-current={route.view === v ? 'page' : undefined}
-              onClick={() => navigate(v)}
-            >
-              <Icon size={16} />
-              {v}
-            </button>
-          );
-        })}
-        <button
-          className="demo-tour-start"
-          onClick={() => navigate(route.view, 'choose')}
-        >
-          <Route size={16} />
-          {route.tour ? 'Tour options' : 'Start walkthrough'}
-        </button>
-      </nav>
-      <div className="demo-frame">
-        <div className="demo-caption">
-          <span>Practice portfolio</span>
-          <span>
-            January – June 2026 · Fictional data · Changes stay in this tab
-          </span>
-        </div>
-        {stop && stops && (
-          <aside className="demo-guide" aria-label="Walkthrough">
-            <div className="guide-count">
-              <span>
-                {route.tour === 'overview'
-                  ? 'Quick overview'
-                  : 'Detailed walkthrough'}
-              </span>
-              <b>
-                {String(route.step + 1).padStart(2, '0')}{' '}
-                <small>/ {stops.length}</small>
-              </b>
-            </div>
-            <div key={stop.title} className="guide-copy">
-              <h1 aria-live="polite">{stop.title}</h1>
-              <p>{stop.instruction}</p>
-              <details>
-                <summary>Example use case</summary>
-                <p>{stop.example}</p>
-              </details>
-            </div>
-            <div className="guide-controls">
-              <button
-                className="button"
-                disabled={!route.step}
-                aria-label="Previous step"
-                onClick={() => changeStep(route.step - 1)}
-              >
-                <ArrowLeft size={15} /> Previous
-              </button>
-              <button
-                className="button primary"
-                onClick={() => changeStep(route.step + 1)}
-              >
-                {route.step === stops.length - 1 ? 'Finish tour' : 'Next'}{' '}
-                <ArrowRight size={15} />
-              </button>
-              <button className="guide-link" onClick={showTarget}>
-                Show on screen
-              </button>
-              <button
-                className="guide-link"
-                onClick={() => navigate(route.view)}
-              >
-                Explore freely
-              </button>
-            </div>
-          </aside>
-        )}
-        {complete && (
-          <section className="demo-complete">
-            <h2>Tour complete</h2>
-            <p>
-              Your practice portfolio is still open. Keep exploring or request
-              access to set up your own workspace.
-            </p>
-            <a className="button primary" href="/request-access">
-              Request access
-            </a>
-            <button className="button" onClick={() => setComplete(false)}>
-              Keep exploring
-            </button>
-          </section>
-        )}
-        <div role="status" className={message ? 'demo-feedback' : ''}>
-          {message}
-        </div>
-        <main id="sample-content" key={generation} tabIndex={-1}>
-          {route.view === 'Dashboard' && (
-            <div className="ins-dashboard" data-guide="overview">
-              <ReportView
-                report={report}
-                role="admin"
-                openLedger={openLedger}
-              />
-            </div>
-          )}
-          {route.view === 'Properties' && (
-            <Properties data={data} save={save} openLedger={openLedger} />
-          )}
-          {route.view === 'Billing desk' && <Billing data={data} save={save} />}
-          {route.view === 'Ledgers' && (
-            <Ledgers
-              data={data}
-              save={save}
-              report={report}
-              {...selection}
-              openLedger={openLedger}
-            />
-          )}
-        </main>
-        <footer className="demo-foot">
-          <a href="/">Return to Estate Journal</a>
-          <button className="guide-link" onClick={() => setReset(true)}>
-            Reset practice data
+  const guide = (
+    <div className="practice-tools">
+      <div className="practice-bar">
+        <span>
+          <strong>Practice workspace</strong> · Fictional records. Refresh to
+          reset.
+        </span>
+        <div>
+          <button type="button" onClick={() => go(url(route, 'choose'))}>
+            <Route size={15} />
+            {tour ? 'Tour options' : 'Start walkthrough'}
           </button>
-        </footer>
+          <a href="/request-access">Request access ↗</a>
+        </div>
       </div>
-      {reset && (
-        <Dialog title="Reset practice data?" close={() => setReset(false)}>
-          <p className="demo-note">
-            Restore the original three properties and six months of records.
-            This discards the practice entries made in this tab.
-          </p>
-          <div className="demo-actions">
-            <button className="button" onClick={() => setReset(false)}>
-              Keep my entries
+      {stop && tour && (
+        <aside className="demo-guide" aria-label="Walkthrough">
+          <div className="guide-count">
+            <span>
+              {tour === 'overview' ? 'Quick overview' : 'Detailed walkthrough'}
+            </span>
+            <b>
+              {index + 1} <small>/ {tours[tour].length}</small>
+            </b>
+          </div>
+          <div className="guide-copy" key={stop.title}>
+            <h2>{stop.title}</h2>
+            <p>{stop.instruction}</p>
+            <details>
+              <summary>Example use case</summary>
+              <p>{stop.example}</p>
+            </details>
+          </div>
+          <div className="guide-controls">
+            <button
+              className="button"
+              disabled={!index}
+              onClick={() => step(index - 1)}
+            >
+              <ArrowLeft size={15} /> Previous
+            </button>
+            <button className="button primary" onClick={() => step(index + 1)}>
+              {index === tours[tour].length - 1 ? 'Finish tour' : 'Next'}{' '}
+              <ArrowRight size={15} />
             </button>
             <button
-              className="button primary"
+              className="guide-link"
               onClick={() => {
-                navigate('Dashboard');
-                setReset(false);
-                select({ uid: 'garden-0', month: currentMonth });
-                setGeneration((g) => g + 1);
-                save(seed(), 'Original practice records restored.');
+                const el = findTarget();
+                el?.scrollIntoView({ block: 'center' });
+                if (el instanceof HTMLElement)
+                  el.focus({ preventScroll: true });
               }}
             >
-              Reset sample workspace
+              Show on screen
+            </button>
+            <button className="guide-link" onClick={() => go(url(route))}>
+              Explore freely
             </button>
           </div>
-        </Dialog>
+        </aside>
       )}
-      {route.choose && (
-        <Dialog
-          title="Choose your walkthrough"
-          close={() => navigate(route.view)}
-        >
+      {finished && (
+        <p role="status">
+          Tour complete. Keep exploring or{' '}
+          <a href="/request-access">request access</a>.
+        </p>
+      )}
+      {choose && (
+        <Dialog title="Choose your walkthrough" close={() => go(url(route))}>
           <p className="demo-note">
-            Use the controls yourself as you go. You can leave the guide and
-            keep exploring at any point.
+            Try the same controls you’ll use in your own workspace.
           </p>
-          <button
-            className="tour-choice"
-            onClick={() => navigate('Dashboard', 'overview')}
-          >
-            <Compass />
-            <span>
-              <strong>Quick overview</strong>
-              <small>5 stops · From the portfolio to a tenant’s invoice</small>
-            </span>
-            <ArrowRight />
-          </button>
-          <button
-            className="tour-choice"
-            onClick={() => navigate('Dashboard', 'detailed')}
-          >
-            <Route />
-            <span>
-              <strong>Detailed walkthrough</strong>
-              <small>
-                10 stops · Add units, try charge rules, split a bill and record
-                a receipt
-              </small>
-            </span>
-            <ArrowRight />
-          </button>
-          <button className="guide-link" onClick={() => navigate(route.view)}>
+          {(['overview', 'detailed'] as const).map((t, i) => (
+            <button
+              className="tour-choice"
+              key={t}
+              onClick={() => go(url(undefined, t))}
+            >
+              {i ? <Route /> : <Compass />}
+              <span>
+                <strong>{i ? 'Detailed walkthrough' : 'Quick overview'}</strong>
+                <small>
+                  {tours[t].length} stops ·{' '}
+                  {i
+                    ? 'Properties, billing, payments, owner expenses and exports'
+                    : 'From the portfolio to a tenant invoice'}
+                </small>
+              </span>
+              <ArrowRight />
+            </button>
+          ))}
+          <button className="guide-link" onClick={() => go(url(route))}>
             Explore on my own
           </button>
         </Dialog>
       )}
     </div>
+  );
+  return (
+    <Workspace
+      practice
+      session={session}
+      route={route}
+      navigate={(r) => go(workspaceUrl(r))}
+      hrefFor={workspaceUrl}
+      logout={() => location.assign('/')}
+      guide={guide}
+    />
   );
 }
 createRoot(document.getElementById('root')!).render(<App />);
