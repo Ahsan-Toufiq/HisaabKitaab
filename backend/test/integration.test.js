@@ -96,6 +96,35 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await post('/me/password', keeper, {currentPassword: next, password, confirmPassword: password}, 204);
   const workspace = first.workspace;
   const admin = (await post('/login', undefined, { portal: 'workspace', login: adminLogin, password }, 200)).token;
+  await t.test('public enquiries remain private and provision exactly one approved workspace', async () => {
+    const publicPath='/signup-requests', queue='/platform/signup-requests';
+    const application={fullName:'Rental operations',email:'owner-'+suffix+'@example.test',units:'6–20'};
+    await post(publicPath,undefined,{...application,email:'invalid'},422);
+    await post(publicPath,undefined,{...application,website:'spam'},202);
+    await Promise.all([post(publicPath,undefined,application,202),post(publicPath,undefined,{...application,email:application.email.toUpperCase()},202)]);
+    await request(queue,{status:401});
+    await request(queue,{token:admin,status:403});
+    const pending=await request(queue+'?q='+suffix+'&status=New',{token:platform});
+    assert.equal(pending.rows.length,1);
+    const path=queue+'/'+pending.rows[0].id;
+    const onboarding={adminName:'Rental operations',login:'onboard-'+suffix};
+    await post(path+'/onboard',platform,{...onboarding,version:1},409);
+    await request(path,{token:admin,status:403});
+    await request(path,{method:'PATCH',token:platform,body:{version:1,status:'Approved',note:'Walkthrough completed.'},status:204});
+    await request(path,{method:'PATCH',token:platform,body:{version:1,status:'Rejected'},status:409});
+    await request(path,{method:'PATCH',token:platform,body:{version:2,status:'Onboarded'},status:409});
+    const provisioned=await post(path+'/onboard',platform,{...onboarding,version:2});
+    assert.ok(provisioned.code);
+    await post(path+'/onboard',platform,{...onboarding,version:2},409);
+    const done=await request(path,{token:platform});
+    assert.equal(done.organization_id,provisioned.id);assert.equal(done.status,'Onboarded');
+    assert.deepEqual(done.events.map(e=>e.status),['Onboarded','Approved']);
+    assert.equal(done.events[1].note,'Walkthrough completed.');
+    assert.equal((await request(queue+'?q='+suffix+'&status=New',{token:platform})).rows.length,0);
+    for(let i=0;i<8;i++)await post(publicPath,undefined,application,202);
+    await post(publicPath,undefined,application,429);
+  });
+
   await post('/login', undefined, { portal: 'platform', login: adminLogin, password }, 401);
   await t.test('Remembered login is cookie-bound, portal-scoped and revocable',async()=>{
     const call=(path,options={})=>fetch(base+'/api/hk'+path,options);

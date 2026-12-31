@@ -74,7 +74,7 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
           setMode('login'); setVisible(false);
         }}><ArrowLeft size={15}/> Back to sign-in</button>}
       </div>
-      <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace</footer>
+      <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace · <a href="/">Back to website</a></footer>
     </section>
   </main>;
 }

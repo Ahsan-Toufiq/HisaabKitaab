@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+Disallow: /admin
+Sitemap: https://estatejournal.digi7.org/sitemap.xml

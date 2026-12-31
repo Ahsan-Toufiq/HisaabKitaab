@@ -27,3 +27,9 @@ test('nested views and bookmarked statements survive sign-in with role checks',(
  assert.equal(destination({...resident,lease_id:'lease-2'},url),'/ledgers');
  assert.equal(destination(manager,'/ledgers?lease=%2Fother&month=2026-13'),'/ledgers');
 });
+test('signup request reviews stay in the platform portal after authentication',()=>{
+ const path='/admin/requests';
+ assert.equal(returnPath('?next=%2Fadmin%2Frequests'),path);
+ assert.equal(destination({role:'platform'},path),path);
+ for(const role of ['resident','manager','admin'])assert.equal(destination({role,permissions:[]},path),'/dashboard');
+});

@@ -44,7 +44,7 @@ function canonical(route: string) {
 }
 
 export function destination(user: User, route: string) {
-  if (user.role === 'platform') return '/admin';
+  if (user.role === 'platform') return clean(route) === '/admin/requests' ? '/admin/requests' : '/admin';
   const target = canonical(route);
   if (!target) return paths.dashboard;
   const path = target.split('?')[0], tab = section(path)!;
@@ -57,5 +57,5 @@ export function destination(user: User, route: string) {
 
 export function returnPath(search: string) {
   const target = new URLSearchParams(search).get('next');
-  return target ? canonical(target) : undefined;
+  return target === '/admin/requests' ? target : target ? canonical(target) : undefined;
 }

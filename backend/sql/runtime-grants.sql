@@ -25,3 +25,4 @@ GRANT UPDATE(amount) ON hisaab_kitaab.unit_rent_terms TO hk_runtime;
 GRANT UPDATE(reimbursement_label) ON hisaab_kitaab.utility_schedules,hisaab_kitaab.utility_revisions TO hk_runtime;
 REVOKE INSERT ON hisaab_kitaab.utility_share_labels FROM hk_runtime;
 GRANT SELECT,INSERT,UPDATE ON hisaab_kitaab.owner_expenses TO hk_runtime;
+GRANT UPDATE(status, version, organization_id) ON hisaab_kitaab.signup_requests TO hk_runtime;

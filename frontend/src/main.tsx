@@ -14,6 +14,7 @@ import { Ledgers } from './ledger';
 import { Properties } from './properties';
 import { WorkspaceExport } from './workspace-export';
 import { ChangePassword } from './change-password';
+import { SignupRequests } from './signup-requests';
 import { Brand } from './ui';
 import './workspace.css';
 
@@ -41,7 +42,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const activeItem = allowedTabs.find(item => item.id === tab)!;
-  const activeLabel = user.role === 'platform' ? 'Workspace directory' : user.role === 'resident' && tab === 'ledger' ? 'My statements' : activeItem.label;
+  const activeLabel = user.role === 'platform' ? (path==='/admin/requests'?'Signup requests':'Workspace directory') : user.role === 'resident' && tab === 'ledger' ? 'My statements' : activeItem.label;
   useLayoutEffect(() => {
     setCalendar({tab, month:monthNow()});
     tenantReturn.current = paths.ledger;
@@ -78,6 +79,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
         }}><LogOut size={18}/></button>
       </div>
     </header>
+    {platform && <nav aria-label="Platform administration" className="platform-links"><a href="/admin" aria-current={path==='/admin'?'page':undefined}>Organizations</a><a href="/admin/requests" aria-current={path==='/admin/requests'?'page':undefined}>Signup requests</a></nav>}
     {!platform && <nav className="section-nav" aria-label="Workspace navigation" onKeyDown={event=>{
       if (event.key === 'Escape' && menuOpen) {
         setMenuOpen(false);
@@ -100,7 +102,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
     <main className="workspace-main" id="workspace-content" tabIndex={-1}>
       {tab !== 'dashboard' && <div className="page-heading">
         <div><p className="eyebrow"><span className="small-rule"/> {platform ? 'Platform' : user.organization}</p>
-          <h1>{platform ? 'Workspace directory' : resident ? 'Your rent ledger' : 'Property ledger'}</h1></div>
+          <h1>{platform ? activeLabel : resident ? 'Your rent ledger' : 'Property ledger'}</h1></div>
         {!platform && <label className="month-picker"><CalendarDays size={18} aria-hidden/><span className="sr-only">Billing month</span>
           <input type="month" value={period} min="2000-01" max={resident ? monthNow() : '2099-12'} onChange={event => {
             if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(event.target.value) && (!resident || event.target.value <= monthNow())) setPeriod(event.target.value);
@@ -115,7 +117,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
           }} {...props} month={tenantSelection?.month ?? period} setMonth={setPeriod}/>}
           {tab === 'billing' && <Billing {...props} mode={path===rulesPath?'rules':'variable'} setMode={mode=>navigate(mode==='rules'?rulesPath:paths.billing)}/>}
           {tab === 'properties' && <Properties {...props}/>}
-          {tab === 'accounts' && <Accounts {...props}/>}
+          {tab === 'accounts' && (platform && path==='/admin/requests' ? <SignupRequests token={token}/> : <Accounts {...props}/>)}
           {tab === 'audit' && <><WorkspaceExport token={token}/><AuditLog {...props}/></>}
       </section>
       <footer className="workspace-footer"><span>The Estate Journal</span>{!platform && tab !== 'dashboard' && <span>{monthLabel(period)} · PKR</span>}</footer>
@@ -140,7 +142,7 @@ function stored(key:string){try{return sessionStorage.getItem(key)}catch{return 
 function App(){
   const route=useLocation();
   const path=clean(route.split('?')[0]);
-  const adminPortal=path==='/admin'||path==='/admin/sign-in';
+  const adminPortal=path==='/admin'||path==='/admin/requests'||path==='/admin/sign-in';
   const key=adminPortal?platformKey:workspaceKey;
   // The root can resume a platform session when no workspace session is present.
   const keyFor=(portal:string)=>portal==='platform'?platformKey:workspaceKey;
@@ -149,7 +151,8 @@ function App(){
   const [message,setMessage]=useState<string>();
   const [restoreError,setRestoreError]=useState('');
   const [attempt,retry]=useState(0);
-  const signIn=adminPortal?'/admin/sign-in':'/sign-in';
+  const signIn=adminPortal?'/admin/sign-in':'/login';
+  const loginPage=path===signIn || path==='/sign-in';
   function signInPath(){
     const target=returnPath('?'+new URLSearchParams({next:route}));
     return signIn+(target?'?next='+encodeURIComponent(target):'');
@@ -164,7 +167,7 @@ function App(){
     if(!savedToken)return;
     const c=new AbortController();
     async function restore(){
-      const portals=adminPortal?['platform']:(path==='/'||path==='/sign-in'?['workspace','platform']:['workspace']);
+      const portals=adminPortal?['platform']:(path==='/'||loginPage?['workspace','platform']:['workspace']);
       let expired=false;
       for(const portal of portals){
         const storageKey=keyFor(portal);
@@ -190,9 +193,9 @@ function App(){
   useLayoutEffect(()=>{
     if(savedToken)return;
     if(session){
-      const target=destination(session.user,path===signIn?returnPath(location.search)??'/':route);
+      const target=destination(session.user,loginPage?returnPath(location.search)??'/':route);
       if(route!==target)navigate(target,true);
-    }else if(path!==signIn)navigate(signInPath(),true);
+    }else if(!loginPage)navigate(signInPath(),true);
   },[route,session,savedToken]);
   useEffect(()=>{
     if(!session)return;

@@ -1,15 +1,237 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
+    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#202c42" />
-    <meta name="description" content="The Estate Journal, the property ledger for rent, shared expenses and tenant balances." />
-    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon-gold.svg" />
-    <title>The Estate Journal · Property Ledger</title>
+    <meta name="theme-color" content="#faf8f0" />
+    <title>The Estate Journal — Rent, bills and balances for every door</title>
+    <meta
+      name="description"
+      content="Trace rent, shared utilities and payments from each property to each tenant’s statement. Explore a sample property and request a walkthrough of The Estate Journal."
+    />
+    <link rel="canonical" href="https://estatejournal.digi7.org/" />
+    <link rel="icon" href="/favicon-gold.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="The Estate Journal" />
+    <meta property="og:title" content="Every door has a ledger." />
+    <meta
+      property="og:description"
+      content="Explore a rental property, follow a shared bill and see where every rupee lands."
+    />
+    <meta property="og:url" content="https://estatejournal.digi7.org/" />
+    <meta
+      property="og:image"
+      content="https://estatejournal.digi7.org/garden-court.webp"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="/src/public/public.css" />
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="mast">
+      <a href="/" aria-label="The Estate Journal home"
+        ><img
+          src="/estate-journal.png"
+          width="700"
+          height="159"
+          alt="The Estate Journal"
+      /></a>
+      <nav aria-label="Main navigation">
+        <a class="quiet-link" href="#statements">Statements</a
+        ><a data-session-link href="/login">Sign in</a
+        ><a class="button" href="/request-access"
+          >Request access <span aria-hidden="true">↗</span></a
+        >
+      </nav>
+    </header>
+    <main id="main">
+      <section class="hero spread">
+        <div class="lead">
+          <p class="overline"><i></i> Rental property management</p>
+          <h1>
+            Every door<br />
+            has a <em>ledger.</em>
+          </h1>
+          <p class="intro">
+            One place for the rent you charge, the bills you share and the money
+            you receive. See exactly what each tenant owes.
+          </p>
+          <a class="button dark" href="#property"
+            >Explore the property <span aria-hidden="true">↘</span></a
+          >
+          <a class="textlink" href="/request-access"
+            >Arrange a walkthrough <span aria-hidden="true">↗</span></a
+          >
+        </div>
+        <section class="exhibit" id="property" aria-labelledby="plate-name">
+          <header class="plate-heading">
+            <div>
+              <small>Interactive property study</small>
+              <h2 id="plate-name">Garden Court</h2>
+            </div>
+            <span>Demo property<br />March 2026</span>
+          </header>
+          <div class="model">
+            <img
+              src="/garden-court.webp"
+              srcset="/garden-court-small.webp 640w, /garden-court.webp 1280w"
+              sizes="(max-width:800px) 96vw, 53vw"
+              alt="Architectural cutaway of Garden Court, with two apartments above a street-level shop."
+              fetchpriority="high"
+              width="1280"
+              height="960"
+            />
+            <div class="reading-lens" aria-hidden="true"><span></span></div>
+            <div class="trace-line" aria-hidden="true"></div>
+            <div class="floor-rail" aria-label="Select a floor">
+              <button
+                data-floor="0"
+                aria-label="Second floor apartment"
+                aria-pressed="false"
+              >
+                2F
+              </button>
+              <button
+                data-floor="1"
+                aria-label="First floor apartment"
+                aria-pressed="true"
+              >
+                1F
+              </button>
+              <button
+                data-floor="2"
+                aria-label="Ground floor shop"
+                aria-pressed="false"
+              >
+                G
+              </button>
+            </div>
+            <button
+              class="key"
+              type="button"
+              aria-label="Inspect a floor. Drag the key into a room, use up and down arrows to choose a floor, or press Enter to turn the key."
+              title="Move the key between floors"
+            >
+              <i></i><b></b>
+            </button>
+          </div>
+          <div class="plate-base">
+            <p><span class="brass-dot"></span> Drag the key into a room</p>
+            <span>Sample figures · PKR</span>
+          </div>
+          <div class="paper-slip" aria-live="polite" aria-atomic="true">
+            <div>
+              <small id="unit-name">First floor apartment</small>
+              <h3 id="record-title">Monthly rent</h3>
+            </div>
+            <div>
+              <strong id="record-value">35,000</strong
+              ><small id="record-math">Base rent for March</small>
+            </div>
+          </div>
+          <div class="meter-control" hidden>
+            <label for="usage"
+              >Water meter
+              <output for="usage" id="usage-value">20 units</output></label
+            ><input
+              type="range"
+              min="5"
+              max="45"
+              step="1"
+              id="usage"
+              value="20"
+            /><span
+              >Move the reading to redistribute the shared PKR 3,600 bill.</span
+            >
+          </div>
+          <div
+            class="slip-tabs"
+            role="group"
+            aria-label="Trace the selected unit’s statement"
+          >
+            <button data-step="0" aria-pressed="true">Rent</button
+            ><button data-step="1" aria-pressed="false">Shared water</button
+            ><button data-step="2" aria-pressed="false">
+              Payment &amp; balance
+            </button>
+          </div>
+        </section>
+      </section>
+      <section class="proof" id="statements">
+        <div class="spread proof-grid">
+          <figure class="invoice-proof">
+            <a
+              href="/sample-statement.pdf"
+              target="_blank"
+              rel="noopener"
+              aria-label="Open the sample rent invoice PDF"
+              ><img
+                loading="lazy"
+                width="660"
+                height="934"
+                src="/sample-statement.webp"
+                alt="Sample Estate Journal invoice showing rent, payment received, outstanding balance and meter readings."
+            /></a>
+            <figcaption>
+              Cedar Court · Sample invoice
+              <a href="/sample-statement.pdf" download>Download PDF ↓</a>
+            </figcaption>
+          </figure>
+          <div class="proof-copy">
+            <p class="overline"><i></i> From the ledger</p>
+            <h2>A bill you can<br /><em>explain.</em></h2>
+            <p>
+              A tenant asks where their balance came from. Their statement shows
+              the opening balance, this month’s rent and adjustments, and the
+              payments you recorded.
+            </p>
+            <details open>
+              <summary>When several doors share one bill</summary>
+              <p>
+                Divide a supplier bill by readings, equal shares or custom
+                percentages. Metered invoices show the readings, unit rate and
+                tenant’s share.
+              </p>
+            </details>
+            <details>
+              <summary>When a payment arrives late</summary>
+              <p>
+                The tenant ledger tracks receipts and the balance carried into
+                the next month. Open a statement month to see the figures behind
+                the total.
+              </p>
+            </details>
+            <details>
+              <summary>When a tenant moves on</summary>
+              <p>
+                Look up past occupancy and deposit activity by unit. Keep the
+                outgoing tenant’s record available when the next lease begins.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+      <section class="closing spread">
+        <div>
+          <p class="overline"><i></i> A guided walkthrough</p>
+          <h2>Bring a rent bill.<br /><em>We’ll walk through it.</em></h2>
+        </div>
+        <div>
+          <p>
+            Managing a single building or several properties? Tell us a little
+            about your rentals. We’ll discuss your setup, pricing and onboarding
+            with you.
+          </p>
+          <a class="button dark" href="/request-access"
+            >Request access <span aria-hidden="true">↗</span></a
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="foot">
+      <a href="/">The Estate Journal</a
+      ><a data-session-link href="/login">Sign in</a>
+    </footer>
+    <script type="module" src="/src/public/property-study.ts"></script>
   </body>
 </html>

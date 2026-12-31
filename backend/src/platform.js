@@ -5,7 +5,7 @@ import { transaction } from './db.js';
 import { HttpError, required } from './errors.js';
 import { name, paging, slug, username, uuid } from './validation.js';
 
-const organizationFields = z.object({
+export const organizationFields = z.object({
   name: z.string().trim().max(120).optional(),
   slug: slug.optional(),
   adminName: name,
@@ -26,6 +26,15 @@ async function createOrganization(db, displayName, slug) {
   throw new HttpError(503, 'Unable to assign a workspace code. Try again.');
 }
 
+export async function provisionOrganization(db, body, actorId) {
+  const org = await createOrganization(db, body.name || body.adminName, body.slug);
+  const admin = required(await db.query(`INSERT INTO hisaab_kitaab.users(org_id,name,login,role)
+    VALUES ($1,$2,$3,'admin') RETURNING id`, [org.id, body.adminName, body.login]));
+  await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
+    VALUES ($1,$2,'organization.created',$3)`, [org.id, actorId, { adminId: admin.id }]);
+  return { id: org.id, workspace: org.slug, login: body.login, code: await invite(db, admin.id) };
+}
+
 export function registerPlatform(router, pool) {
   router.get('/organizations', async (req, res) => {
     requireAccess(req.user, 'platform');
@@ -38,12 +47,7 @@ export function registerPlatform(router, pool) {
     requireAccess(req.user, 'platform');
     const body = organizationFields.parse(req.body);
     const result = await transaction(pool, async db => {
-      const org = await createOrganization(db, body.name || body.adminName, body.slug);
-      const admin = required(await db.query(`INSERT INTO hisaab_kitaab.users(org_id,name,login,role)
-        VALUES ($1,$2,$3,'admin') RETURNING id`, [org.id, body.adminName, body.login]));
-      await db.query(`INSERT INTO hisaab_kitaab.audit_events(org_id,actor_id,action,details)
-        VALUES ($1,$2,'organization.created',$3)`, [org.id, req.user.id, { adminId: admin.id }]);
-      return { id: org.id, workspace: org.slug, login: body.login, code: await invite(db, admin.id) };
+      return provisionOrganization(db, body, req.user.id);
     });
     res.status(201).json(result);
   });

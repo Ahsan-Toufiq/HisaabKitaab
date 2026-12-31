@@ -1,3 +1,4 @@
+import { registerPublicRequests, registerRequestManagement } from './signup-requests.js';
 import metadata from '../package.json' with { type: 'json' };
 import {statementDetails,filenameFor} from './statement-details.js';
 import express from 'express';
@@ -46,7 +47,9 @@ export function createHkApi({
     await pool.query('SELECT 1 FROM hisaab_kitaab.schema_migrations LIMIT 1');
     res.json({ ok: true, version: metadata.version });
   });
+  registerPublicRequests(router, pool, clientAddress);
   registerAuth(router, pool, clientAddress);
+  registerRequestManagement(router, pool);
   registerPlatform(router, pool);
   registerWorkspace(router, pool);
   registerDashboard(router, pool);

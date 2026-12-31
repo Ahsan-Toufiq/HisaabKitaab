@@ -2,25 +2,59 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { workspaceRoutes } from './src/routes.ts';
+
+const protectedPages = [
+  ...workspaceRoutes,
+  '/login',
+  '/sign-in',
+  '/admin/requests',
+  '/admin/sign-in',
+];
+const html = (name: string) =>
+  fileURLToPath(new URL('./' + name + '.html', import.meta.url));
 export default defineConfig({
-  plugins: [react(), {
-    name: 'static-workspace-routes',
-    enforce: 'post',
-    generateBundle(_, bundle) {
-      const shell=bundle['index.html'];
-      if(shell?.type!=='asset')throw new Error('Workspace HTML is missing');
-      for(const route of [...workspaceRoutes.map(path => path.slice(1)), 'sign-in', 'admin/sign-in', '404']){
-        this.emitFile({type:'asset',fileName:route+'.html',source:shell.source});
-      }
+  plugins: [
+    react(),
+    {
+      name: 'static-workspace-routes',
+      enforce: 'post',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          const path = req.url?.split('?')[0].replace(/\/$/, '');
+          if (path && protectedPages.includes(path))
+            req.url = '/workspace.html';
+          else if (path === '/request-access') req.url = '/request-access.html';
+          next();
+        });
+      },
+      generateBundle(_, bundle) {
+        const shell = bundle['workspace.html'];
+        if (shell?.type !== 'asset')
+          throw new Error('Workspace HTML is missing');
+        for (const route of [...protectedPages, '/404']) {
+          this.emitFile({
+            type: 'asset',
+            fileName: route.slice(1) + '.html',
+            source: shell.source,
+          });
+        }
+        delete bundle['workspace.html'];
+      },
     },
-  }],
+  ],
   build: {
     rollupOptions: {
       input: {
-        workspace: fileURLToPath(new URL('./index.html', import.meta.url)),
-        admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
+        public: html('index'),
+        request: html('request-access'),
+        workspace: html('workspace'),
+        admin: html('admin'),
       },
     },
   },
-  server: { proxy: { '/api/hk': { target: 'http://127.0.0.1:4100', changeOrigin: true } } },
+  server: {
+    proxy: {
+      '/api/hk': { target: 'http://127.0.0.1:4100', changeOrigin: true },
+    },
+  },
 });

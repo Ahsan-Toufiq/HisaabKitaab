@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Request access · The Estate Journal</title>
+    <meta
+      name="description"
+      content="Request a personal walkthrough of The Estate Journal and discuss pricing and onboarding for your rental properties."
+    />
+    <link
+      rel="canonical"
+      href="https://estatejournal.digi7.org/request-access"
+    />
+    <meta property="og:title" content="Request access · The Estate Journal" />
+    <meta
+      property="og:description"
+      content="Discuss a walkthrough, pricing and onboarding for your rental properties."
+    />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:url"
+      content="https://estatejournal.digi7.org/request-access"
+    />
+    <meta
+      property="og:image"
+      content="https://estatejournal.digi7.org/garden-court.webp"
+    />
+    <link rel="icon" href="/favicon-gold.svg" />
+    <link rel="stylesheet" href="/src/public/public.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <a href="/"
+        ><img
+          src="/estate-journal.png"
+          width="700"
+          height="159"
+          alt="The Estate Journal"
+      /></a>
+      <nav><a data-session-link href="/login">Sign in</a></nav>
+    </header>
+    <main class="request spread">
+      <section>
+        <a class="textlink" href="/">← Back to the property</a>
+        <p class="overline"><i></i> Request access</p>
+        <h1>
+          Let’s talk<br />
+          <em>rentals.</em>
+        </h1>
+        <p class="intro">
+          Tell us how to reach you. We’ll follow up personally to discuss a
+          walkthrough, pricing and getting your workspace ready.
+        </p>
+      </section>
+      <form id="request-form" method="post" action="/api/hk/signup-requests">
+        <noscript>Please enable JavaScript to send this form.</noscript>
+        <h2>Your details</h2>
+        <label
+          >Full name<input
+            name="fullName"
+            autocomplete="name"
+            maxlength="120"
+            required /></label
+        ><label
+          >Email address<input
+            name="email"
+            type="email"
+            maxlength="254"
+            autocomplete="email"
+            required
+        /></label>
+        <label
+          >Phone or WhatsApp <small>optional</small
+          ><input
+            name="phone"
+            type="tel"
+            value="+92 "
+            autocomplete="tel"
+            maxlength="28"
+            aria-describedby="phone-help" /></label
+        ><small id="phone-help"
+          >Include your country code. You can replace +92.</small
+        >
+        <div class="pair">
+          <label
+            >Company <small>optional</small
+            ><input
+              name="company"
+              autocomplete="organization"
+              maxlength="120" /></label
+          ><label
+            >Rental units <small>optional</small
+            ><select name="units">
+              <option value="">Select a range</option>
+              <option>1–5</option>
+              <option>6–20</option>
+              <option>21–50</option>
+              <option>51+</option>
+            </select></label
+          >
+        </div>
+        <label
+          >Anything you’d like to cover? <small>optional</small
+          ><textarea name="requirements" rows="3" maxlength="1500"></textarea>
+        </label>
+        <label hidden aria-hidden="true"
+          >Website<input name="website" tabindex="-1" autocomplete="off"
+        /></label>
+        <p class="privacy">
+          Estate Journal’s onboarding team will use these details to review your
+          request and contact you. Please leave out tenant records and payment
+          details.
+        </p>
+        <p id="form-error" role="alert"></p>
+        <button class="button dark" type="submit" disabled>
+          Send access request ↗
+        </button>
+      </form>
+      <section class="confirmation" id="confirmation" hidden tabindex="-1">
+        <p class="overline">Request received</p>
+        <h2>Thank you.</h2>
+        <p>Our team will contact you about access, pricing and onboarding.</p>
+        <a class="textlink" href="/">Return to Garden Court ↗</a>
+      </section>
+    </main>
+    <script type="module" src="/src/public/request.ts"></script>
+  </body>
+</html>
