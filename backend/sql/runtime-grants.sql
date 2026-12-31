@@ -24,3 +24,4 @@ GRANT UPDATE(uploaded_at,valid_from,valid_until,remind_days) ON hisaab_kitaab.id
 GRANT UPDATE(amount) ON hisaab_kitaab.unit_rent_terms TO hk_runtime;
 GRANT UPDATE(reimbursement_label) ON hisaab_kitaab.utility_schedules,hisaab_kitaab.utility_revisions TO hk_runtime;
 REVOKE INSERT ON hisaab_kitaab.utility_share_labels FROM hk_runtime;
+GRANT SELECT,INSERT,UPDATE ON hisaab_kitaab.owner_expenses TO hk_runtime;

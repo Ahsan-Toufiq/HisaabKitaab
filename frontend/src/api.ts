@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type Ability = 'billing' | 'payments' | 'invoices' | 'deposits';
+export type Ability = 'billing' | 'payments' | 'invoices' | 'deposits' | 'ownerLedger';
 export type User = {
   id: string; name: string; login: string; role: 'platform' | 'admin' | 'manager' | 'resident';
   org_id: string | null; lease_id: string | null; organization: string | null; workspace: string | null; permissions: Ability[];
@@ -49,7 +49,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path: string, token?: string, options: RequestInit = {}) {
+export async function request(path: string, token?: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
   if (token) headers.set('Authorization', 'Bearer ' + token);
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');

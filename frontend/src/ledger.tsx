@@ -1,3 +1,4 @@
+import {OwnerLedger} from './owner-ledger';
 import {PendingEntries} from './pending-entry';
 import {openingBalanceSources} from './balance-trace';
 import {DepartureFields} from './lease-fields';
@@ -24,6 +25,8 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
   refresh: () => void; notify: (message: string) => void;
 }) {
   const resident = session.user.role === 'resident';
+  const [view,setView]=useState<'tenant'|'owner'>('tenant');
+  const allowed=!resident && can(session.user,'ownerLedger');
   const list = useList();
   const [filters, setFilters] = useState(emptyFilters);
   const { property, unit, tenant, status, overdue, tenancy } = filters;
@@ -36,9 +39,11 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
   const [chosen, choose] = useState<string|undefined>(initialLease);
   const [mobileOpen, setMobileOpen] = useState(Boolean(initialLease));
   const active = resident ? session.user.lease_id : chosen ?? leases.data?.rows[0]?.id;
-  return <div className={'ledger-layout' + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
+  return <>{!resident && <header className="ledger-switch"><h2>Ledgers</h2>{allowed && <div role="group" aria-label="Ledger type">{(['tenant','owner'] as const).map(v=><button key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v==='tenant'?'Tenant':'Owner'}</button>)}</div>}</header>}
+    {allowed && view==='owner' && <OwnerLedger token={session.token}/>}
+    <div hidden={allowed && view==='owner'}><div className={'ledger-layout'  + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
     {!resident && <aside className="ledger-index">
-      <div className="index-title"><p className="eyebrow">Tenant index</p><h2>Ledgers</h2></div>
+
       <SearchField value={list.search} change={next => { list.setSearch(next); choose(undefined); }} placeholder="Find a tenant or unit"/>
       <LedgerFilters filters={filters} change={next => { setFilters(next); resetPage(); }} token={session.token} revision={revision}/>
       {leases.data && <p className="quiet">{leases.data.count} ledgers · Outstanding PKR {money(leases.data.totalDue)}</p>}
@@ -64,7 +69,7 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
         revision={revision} refresh={refresh} notify={notify}/>
         : !leases.loading && <Empty title="Select a tenant ledger">Statements and payment activity appear here.</Empty>}
     </section>
-  </div>;
+  </div></div></>;
 }
 
 function StatementPage({ session, id, month, setMonth, revision, refresh, notify }: {

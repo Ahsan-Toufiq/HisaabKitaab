@@ -21,7 +21,7 @@ export const propertyFields = z.object({
   paymentInstructions: note.optional(),
 });
 export const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/, 'Enter your workspace code, for example orchard-properties-a1b2c3d4.');
-export const permissions = z.array(z.enum(['billing', 'payments', 'invoices', 'deposits'])).max(4).transform(values => [...new Set(values)]);
+export const permissions = z.array(z.enum(['billing', 'payments', 'invoices', 'deposits','ownerLedger'])).max(5).transform(values => [...new Set(values)]);
 export const paging = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   q: z.string().trim().max(120).default(''),

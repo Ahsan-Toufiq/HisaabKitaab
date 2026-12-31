@@ -45,6 +45,7 @@ const catalog = {
     document_versions:'id,org_id,lease_id,slot,media_type,uploaded_at,valid_from,valid_until',
     issued_invoices:'id,org_id,lease_id,month,filename',
   },
+  owner:{owner_expenses:'id,org_id,property_id,unit_id,occurred_on,month_only,category,description,amount,review,source,version,media_type'},
   history:{
     audit_events:'id,org_id,actor_id,action,details,created_at',
     legacy_imports:'org_id,source_hash,recorded_at,row_count',

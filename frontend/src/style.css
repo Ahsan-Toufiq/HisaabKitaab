@@ -318,3 +318,18 @@ button.avatar {border:0;}
 .workspace-export {padding:1.25rem;border-bottom:1px solid var(--rule);background:var(--paper)}
 .workspace-export p {color:var(--ink-soft);margin:.3rem 0 .7rem;}
 .workspace-export form {max-width:30rem;}
+.ledger-switch,.owner-heading {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.ledger-switch {padding:1rem 2rem;border-bottom:1px solid var(--rule)}
+.ledger-switch h2,.owner-heading h2,.owner-summary h2{margin:0}
+.ledger-switch [role=group]{display:flex;background:#edf1f5;padding:3px;border-radius:9px}
+.ledger-switch button{border:0;border-radius:7px;padding:.5rem 1rem;background:transparent;color:#273c52;cursor:pointer}
+.ledger-switch button[aria-pressed=true]{background:#21384f;color:white}
+.owner-book{padding:clamp(16px,3vw,38px);color:#21354a}
+.owner-filters,.owner-summary{display:flex;align-items:end;gap:1rem;flex-wrap:wrap;margin:1.4rem 0}
+.owner-filters .field{flex:1 1 130px}.owner-summary{background:#eef3f7;border-radius:12px;padding:1.2rem;align-items:center}
+.owner-summary div{display:grid;gap:.3rem}.owner-summary div:first-child{margin-right:auto}
+.owner-scroll{overflow:auto;margin-bottom:1rem}.owner-scroll table{width:100%;border-collapse:collapse}
+.owner-scroll td,.owner-scroll th{text-align:left;padding:.8rem;border-bottom:1px solid #dde4ea}.owner-scroll th{background:#f3f6f8;font-size:.85rem}
+.owner-scroll td:last-child,.owner-scroll th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.owner-link{background:none;border:0;text-align:left;color:#254e71;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:3px}
+.owner-review{display:block;color:#805400;margin-top:.25rem}

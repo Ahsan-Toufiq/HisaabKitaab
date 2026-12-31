@@ -1,3 +1,4 @@
+import {registerOwnerLedger} from './owner-ledger.js';
 import {startingUnitRent,saveUnitRent} from './unit-rent.js';
 import {verifyDepositHistory} from './deposit-integrity.js';
 import { registerTenantAssets } from "./tenant-assets.js";
@@ -77,6 +78,7 @@ async function leasePeriod(db, org, lease, period, allowAfterEnd = false) {
 }
 
 export function registerWorkspace(router, pool) {
+  registerOwnerLedger(router,pool,mutation);
   registerCollections(router,pool);
   registerTenantAssets(router,pool,mutation);
   registerSharedBills(router, pool, mutation);

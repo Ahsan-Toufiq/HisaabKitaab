@@ -17,7 +17,7 @@ import { Brand } from './ui';
 
 const tabs = [
   { id: 'dashboard', label:'Dashboard', icon:LayoutDashboard },
-  { id: 'ledger', label: 'Tenant ledgers', icon: BookOpen },
+  { id: 'ledger', label: 'Ledgers', icon: BookOpen },
   { id: 'billing', label: 'Billing desk', icon: ReceiptText },
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'accounts', label: 'Access', icon: Users },

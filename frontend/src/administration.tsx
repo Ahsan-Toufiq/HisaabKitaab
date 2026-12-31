@@ -8,6 +8,7 @@ import { CodeCard, Dialog, EditForm, Empty, Feedback, Label, PagedFooter, Search
 const abilities: { key: Ability; title: string }[] = [
   { key: 'billing', title: 'Enter monthly charges and expenses' },
   { key: 'payments', title: 'Record tenant payments' },
+  { key: 'ownerLedger', title: 'Manage owner ledger' },
   { key: 'deposits', title: 'View dashboard deposit history' },
   { key: 'invoices', title: 'Download PDF statements' },
 ];
