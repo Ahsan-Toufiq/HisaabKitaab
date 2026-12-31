@@ -4,7 +4,7 @@ import {openingBalanceSources} from './balance-trace';
 import {DepartureFields} from './lease-fields';
 import { TenancyFinance } from './tenancy-finance';
 import { emptyFilters, LedgerFilters } from './ledger-filters';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, CircleDollarSign, Plus, ReceiptText } from 'lucide-react';
 import { can, initials, money, monthLabel, save, today, useResource, type Lease, type Ledger, type Page, type Session } from './api';
 import { PdfDownload } from './pdf-download';
@@ -20,13 +20,40 @@ const actionTitle: Record<Action, string> = {
   note: 'Statement note', payment: 'Record payment', expenses: 'Additional charges and refunds', adjustment: 'Adjust balance', end: 'Move tenant out',
 };
 
-export function Ledgers({ initialLease,session, month, setMonth, revision, refresh, notify }: {
-  initialLease?:string;session: Session; month: string; setMonth: (period: string) => void; revision: number;
-  refresh: () => void; notify: (message: string) => void;
-}) {
+type LedgerProps = {
+  selectedLease?: string;
+  selectLease: (id?: string, month?: string) => void;
+  owner: boolean;
+  setOwner: (value: boolean) => void;
+  session: Session;
+  month: string;
+  setMonth: (period: string) => void;
+  revision: number;
+  refresh: () => void;
+  notify: (message: string) => void;
+};
+
+export function Ledgers(props: LedgerProps) {
+  const {session, owner, setOwner} = props;
   const resident = session.user.role === 'resident';
-  const [view,setView]=useState<'tenant'|'owner'>('tenant');
-  const allowed=!resident && can(session.user,'ownerLedger');
+  const allowed = !resident && can(session.user,'ownerLedger');
+  const showOwner = owner && allowed;
+  const [visitedTenant, setVisitedTenant] = useState(!showOwner);
+  useEffect(() => { if (!showOwner) setVisitedTenant(true); }, [showOwner]);
+  return <>
+    {!resident && <header className="ledger-switch"><h2>Ledgers</h2>
+      {allowed && <div role="group" aria-label="Ledger type">
+        <button aria-pressed={!showOwner} onClick={()=>setOwner(false)}>Tenant</button>
+        <button aria-pressed={showOwner} onClick={()=>setOwner(true)}>Owner</button>
+      </div>}
+    </header>}
+    {showOwner && <OwnerLedger token={session.token}/>}
+    {(!showOwner || visitedTenant) && <div hidden={showOwner}><TenantLedgers {...props}/></div>}
+  </>;
+}
+
+function TenantLedgers({selectedLease, selectLease, session, month, setMonth, revision, refresh, notify}: LedgerProps) {
+  const resident = session.user.role === 'resident';
   const list = useList();
   const [filters, setFilters] = useState(emptyFilters);
   const { property, unit, tenant, status, overdue, tenancy } = filters;
@@ -36,12 +63,10 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
   if(property)query.set('property',property);if(unit)query.set('unit',unit);
   const leases=useResource<Page<Lease & {former:boolean}>&{totalDue:number;count:number}>(resident?null:'/collections?'+query,session.token,revision);
   function resetPage(){list.change(1);choose(undefined);}
-  const [chosen, choose] = useState<string|undefined>(initialLease);
-  const [mobileOpen, setMobileOpen] = useState(Boolean(initialLease));
+  const chosen = selectedLease, choose = selectLease;
+  const mobileOpen = Boolean(chosen);
   const active = resident ? session.user.lease_id : chosen ?? leases.data?.rows[0]?.id;
-  return <>{!resident && <header className="ledger-switch"><h2>Ledgers</h2>{allowed && <div role="group" aria-label="Ledger type">{(['tenant','owner'] as const).map(v=><button key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v==='tenant'?'Tenant':'Owner'}</button>)}</div>}</header>}
-    {allowed && view==='owner' && <OwnerLedger token={session.token}/>}
-    <div hidden={allowed && view==='owner'}><div className={'ledger-layout'  + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
+  return <div className={'ledger-layout'  + (resident ? ' resident-layout' : '') + (mobileOpen ? ' mobile-detail' : '')}>
     {!resident && <aside className="ledger-index">
 
       <SearchField value={list.search} change={next => { list.setSearch(next); choose(undefined); }} placeholder="Find a tenant or unit"/>
@@ -53,8 +78,7 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
       <div className="tenant-list">
         {leases.data?.rows.map(lease => <button key={lease.id} className={'tenant-row' + (active === lease.id ? ' selected' : '')}
           aria-pressed={active === lease.id} onClick={() => {
-            choose(lease.id); setMobileOpen(true);
-            if (month < lease.start_month.slice(0, 7)) setMonth(lease.start_month.slice(0, 7));
+            choose(lease.id, month < lease.start_month.slice(0, 7) ? lease.start_month.slice(0, 7) : month);
           }}>
           <span className="avatar">{initials(lease.resident)}</span>
           <span className="tenant-label"><strong>{lease.resident}</strong><small>{lease.property} · {lease.label}{lease.former && ' · Former tenant'}</small></span>
@@ -64,12 +88,12 @@ export function Ledgers({ initialLease,session, month, setMonth, revision, refre
       <PagedFooter data={leases.data} list={list}/>
     </aside>}
     <section className="statement-page" aria-label="Tenant statement">
-      {!resident && <div className="mobile-back"><BackButton click={() => setMobileOpen(false)} label="Tenant index"/></div>}
+      {!resident && <div className="mobile-back"><BackButton click={() => choose(undefined)} label="Tenant index"/></div>}
       {active ? <StatementPage key={active} session={session} id={active} month={month} setMonth={setMonth}
         revision={revision} refresh={refresh} notify={notify}/>
         : !leases.loading && <Empty title="Select a tenant ledger">Statements and payment activity appear here.</Empty>}
     </section>
-  </div></div></>;
+  </div>;
 }
 
 function StatementPage({ session, id, month, setMonth, revision, refresh, notify }: {

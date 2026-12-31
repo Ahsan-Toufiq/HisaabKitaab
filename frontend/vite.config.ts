@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { workspaceRoutes } from './src/routes.ts';
 export default defineConfig({
   plugins: [react(), {
     name: 'static-workspace-routes',
@@ -8,7 +9,7 @@ export default defineConfig({
     generateBundle(_, bundle) {
       const shell=bundle['index.html'];
       if(shell?.type!=='asset')throw new Error('Workspace HTML is missing');
-      for(const route of ['dashboard','ledgers','billing','properties','access','logs','sign-in','admin/sign-in']){
+      for(const route of [...workspaceRoutes.map(path => path.slice(1)), 'sign-in', 'admin/sign-in', '404']){
         this.emitFile({type:'asset',fileName:route+'.html',source:shell.source});
       }
     },

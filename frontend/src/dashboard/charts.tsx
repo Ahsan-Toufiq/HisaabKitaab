@@ -1,12 +1,24 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { amount, monthName } from './report';
 
 export type Trend = { month: string; charges: number; paid: number };
 export function TrendChart({ points }: { points: Trend[] }) {
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(700);
+  const [selected, select] = useState('');
+  useEffect(() => {
+    const element = plot.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(240, Math.round(entry.contentRect.width))));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const match = points.findIndex(point => point.month === selected);
+  const index = match < 0 ? points.length - 1 : match;
+  const point = points[index];
   const label = useId(),
-    width = 700,
     height = 220,
-    left = 62,
+    left = width < 450 ? 36 : 50,
     top = 12,
     bottom = 31;
   const high = Math.max(100, ...points.flatMap((p) => [p.charges, p.paid]));
@@ -17,6 +29,12 @@ export function TrendChart({ points }: { points: Trend[] }) {
   const axis = (v: number) =>
     new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v / 100);
   return (
+    <div ref={plot} className="collection-explorer">
+    {point && <div className="collection-readout">
+      <div><small>Statement month</small><strong>{monthName(point.month)}</strong></div>
+      <div><small>Billed · PKR</small><strong>{amount(point.charges)}</strong></div>
+      <div><small>Received · PKR</small><strong>{amount(point.paid)}</strong></div>
+    </div>}
     <svg className="ins-trend" viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={label}>
       <title id={label}>Monthly billed charges and payments received in PKR</title>
       {[high, high / 2, 0, ...(low < 0 ? [low] : [])].map((v, i) => (
@@ -37,7 +55,9 @@ export function TrendChart({ points }: { points: Trend[] }) {
       {points.map((p, i) => {
         const x = left + step * (i + 0.5);
         return (
-          <g key={p.month}>
+          <g key={p.month} onPointerEnter={event=>{if(event.pointerType==='mouse')select(p.month)}} onClick={()=>select(p.month)}>
+            <rect className="collection-column" x={x-step/2} y={top} width={step} height={height-top}
+              fill={i===index?'#eaf0f4':'transparent'}/>
             <title>
               {monthName(p.month)} · Billed {amount(p.charges)} · Received {amount(p.paid)} PKR
             </title>
@@ -53,12 +73,19 @@ export function TrendChart({ points }: { points: Trend[] }) {
               />
             ))}
             <text x={x} y={height - 8} textAnchor="middle">
-              {monthName(p.month).split(' ')[0]}
+              {step < 32 && i % 2 ? '' : monthName(p.month).split(' ')[0].slice(0,3)}
             </text>
           </g>
         );
       })}
     </svg>
+    {points.length > 1 && <label className="collection-scrubber">
+      <span>Explore months</span><input type="range" min="0" max={points.length-1}
+        value={index} aria-label="Explore billing and collections by month"
+        aria-valuetext={monthName(point.month)+', billed '+amount(point.charges)+' PKR, received '+amount(point.paid)+' PKR'}
+        onChange={e=>select(points[Number(e.target.value)].month)}/>
+    </label>}
+    </div>
   );
 }
 export function Distribution({ items }: { items: { label: string; value: number; color: string }[] }) {

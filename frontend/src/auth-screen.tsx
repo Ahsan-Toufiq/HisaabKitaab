@@ -76,8 +76,5 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
       </div>
       <footer className="entrance-footer"><LockKeyhole size={13} aria-hidden/> Private workspace</footer>
     </section>
-    <div className="opening-cover" aria-hidden="true"><div className="jacket-face">
-      <img src="/brand-mark.png" alt=""/><span>The Estate Journal</span>
-    </div><div className="jacket-endpaper"/></div>
   </main>;
 }

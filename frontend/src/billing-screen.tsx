@@ -9,9 +9,10 @@ import { can, money, monthLabel, save, useResource, type Charge, type Lease, typ
 import { PropertyPicker, type ScreenProps } from './properties';
 import { amount, Dialog, EditForm, Empty, Feedback, Label, MoneyField, PagedFooter, PageNav, SearchField, useList, value } from './ui';
 
-export function Billing({ session, month, revision, refresh, notify }: ScreenProps) {
-  const [mode, setMode] = useState<'variable' | 'rules'>('variable');
-  const [page, setPage] = useState(1);
+export function Billing({ session, month, revision, refresh, notify, mode, setMode }: ScreenProps & {mode:'variable'|'rules';setMode:(mode:'variable'|'rules')=>void}) {
+  const [pagination, setPagination] = useState({mode, page:1});
+  const page = pagination.mode === mode ? pagination.page : 1;
+  const setPage = (next: number) => setPagination({mode, page:next});
   const [edit, open] = useState<{ kind: 'new' } | { kind: 'entry' | 'end'; charge: Charge } | undefined>();
   const [oneTime,setOneTime]=useState(false);
   const [ruleType, setRuleType] = useState('amount');
