@@ -133,6 +133,23 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   await request('/dashboard?year=2099', {token:aliceToken,status:422});
   const reportPath='/dashboard?year=2025';
   await request('/owner-history',{token:admin,status:404});
+  await t.test('Owner entries stay private and separate from tenant charges', async () => {
+    const path='/owner-expenses';
+    for (const token of [staff,aliceToken,platform]) await request(path,{token,status:403});
+    const input={propertyId:property.id,unitId:a.id,date:'2025-02-01',monthOnly:true,category:'Maintenance',
+      description:'Gate repair',amount:260000,review:'Confirm receipt'};
+    const record=await post(path,admin,input,201,randomUUID());
+    const listed=await request(path+'?review=open&q=gate',{token:admin});
+    assert.equal(listed.summary[0].total,input.amount);
+    assert.equal(listed.rows[0].id,record.id);
+    assert.deepEqual((await request(path,{token:outsider})).rows,[]);
+    const edit={...input,version:1,review:''};
+    await request(path+'/'+record.id,{token:outsider,method:'PATCH',body:edit,key:randomUUID(),status:404});
+    await request(path+'/'+record.id,{token:admin,method:'PATCH',body:edit,key:randomUUID(),status:200});
+    await request(path+'/'+record.id,{token:admin,method:'PATCH',body:edit,key:randomUUID(),status:409});
+    assert.deepEqual((await request(path+'?review=open',{token:admin})).rows,[]);
+    assert.equal((await request(path+'/'+record.id+'/history',{token:admin})).length,2);
+  });
   const privateReport=await request(reportPath,{token:aliceToken});
   assert.deepEqual(privateReport.leases.map(l=>l.id),[alice.id]);
   assert.deepEqual(privateReport.units.map(u=>u.id),[a.id]);
