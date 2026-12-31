@@ -37,7 +37,7 @@
           alt="The Estate Journal"
       /></a>
       <nav aria-label="Main navigation">
-        <a class="quiet-link" href="#statements">Statements</a
+        <a class="quiet-link" href="#statements">Sample invoice</a
         ><a data-session-link href="/login">Sign in</a
         ><a class="button" href="/request-access"
           >Request access <span aria-hidden="true">↗</span></a
@@ -56,12 +56,15 @@
             One place for the rent you charge, the bills you share and the money
             you receive. See exactly what each tenant owes.
           </p>
-          <a class="button dark" href="#property"
-            >Explore the property <span aria-hidden="true">↘</span></a
-          >
-          <a class="textlink" href="/request-access"
-            >Arrange a walkthrough <span aria-hidden="true">↗</span></a
-          >
+          <div class="hero-actions">
+            <a class="button dark" href="/demo?tour=choose"
+              >Take a guided tour <span aria-hidden="true">→</span></a
+            >
+            <a class="button" href="/demo">Explore sample workspace</a>
+            <a class="textlink" href="/request-access"
+              >Request access <span aria-hidden="true">↗</span></a
+            >
+          </div>
         </div>
         <section class="exhibit" id="property" aria-labelledby="plate-name">
           <header class="plate-heading">
@@ -129,31 +132,59 @@
               ><small id="record-math">Base rent for March</small>
             </div>
           </div>
-          <div class="meter-control" hidden>
-            <label for="usage"
-              >Water meter
-              <output for="usage" id="usage-value">20 units</output></label
-            ><input
-              type="range"
-              min="5"
-              max="45"
-              step="1"
-              id="usage"
-              value="20"
-            /><span
-              >Move the reading to redistribute the shared PKR 3,600 bill.</span
-            >
-          </div>
           <div
             class="slip-tabs"
             role="group"
             aria-label="Trace the selected unit’s statement"
           >
             <button data-step="0" aria-pressed="true">Rent</button
-            ><button data-step="1" aria-pressed="false">Shared water</button
+            ><button data-step="1" aria-pressed="false">
+              Split a utility bill</button
             ><button data-step="2" aria-pressed="false">
-              Payment &amp; balance
+              Record a payment
             </button>
+          </div>
+          <div class="study-controls" id="rent-control">
+            <p>Try a monthly rent change for this floor.</p>
+            <div>
+              <button id="rent-down" aria-label="Decrease rent by 1,000 rupees">
+                − 1,000
+              </button>
+              <button id="rent-up" aria-label="Increase rent by 1,000 rupees">
+                + 1,000
+              </button>
+              <button id="rent-reset">Restore rent</button>
+            </div>
+          </div>
+          <div class="study-controls" id="split-control" hidden>
+            <p>How should three units share a PKR 3,600 water bill?</p>
+            <div>
+              <button id="split-meter" aria-pressed="true">
+                By meter usage
+              </button>
+              <button id="split-equal" aria-pressed="false">Equally</button>
+            </div>
+            <label id="usage-control" for="usage"
+              >Selected floor’s usage <output id="usage-value">19 units</output>
+              <input type="range" min="5" max="45" value="20" id="usage"
+            /></label>
+            <div id="allocation-strip" aria-label="Cost by floor"></div>
+          </div>
+          <div class="study-controls" id="payment-control" hidden>
+            <label for="receipt-amount">Try receiving a payment (PKR)</label>
+            <form id="study-receipt">
+              <input
+                id="receipt-amount"
+                type="number"
+                step=".01"
+                min=".01"
+                max="9999999"
+                value="5000"
+                required
+              />
+              <button type="submit">Record receipt</button
+              ><button type="button" id="undo-receipt">Undo last</button>
+            </form>
           </div>
         </section>
       </section>

@@ -23,6 +23,7 @@ export default defineConfig({
           const path = req.url?.split('?')[0].replace(/\/$/, '');
           if (path && protectedPages.includes(path))
             req.url = '/workspace.html';
+          else if (path === '/demo') req.url = '/demo.html';
           else if (path === '/request-access') req.url = '/request-access.html';
           next();
         });
@@ -46,6 +47,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         public: html('index'),
+        demo: html('demo'),
         request: html('request-access'),
         workspace: html('workspace'),
         admin: html('admin'),
