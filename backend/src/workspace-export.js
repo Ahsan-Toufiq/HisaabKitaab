@@ -13,7 +13,7 @@ import { HttpError } from './errors.js';
 const catalog = {
   workspace: {
     organizations:'id,name,slug,active,created_at',
-    users:'id,org_id,lease_id,name,login,role,permissions,active',
+    users:'id,org_id,lease_id,name,login,role,permissions,active,deleted_at',
   },
   tenancy: {
     properties:'id,org_id,name,address,due_day,payable_from,payment_instructions',

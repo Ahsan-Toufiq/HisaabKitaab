@@ -607,6 +607,24 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
     await post('/shared-bills',admin,await confirm({...bill,month:'2026-02',serviceStart:'2026-02'}),409,randomUUID());
     assert.ok(!(await request('/utility-rules?view=due&month=2026-02',{token:admin})).rows.some(r=>r.ruleId===rule.id));
   });
+  await t.test('Removing account access preserves the tenant ledger and historical actor', async () => {
+    const path='/users/'+resident.id;
+    const adminProfile=await request('/me',{token:admin});
+    await request('/users/'+adminProfile.id,{token:admin,method:'DELETE',status:403});
+    await request(path,{token:outsider,method:'DELETE',status:404});
+    await request(path,{token:aliceToken,method:'DELETE',status:403});
+    const before=await request('/leases/'+alice.id+'/ledger?month='+month,{token:admin});
+    const fresh=await post(path+'/invite',admin,{});
+    await request(path,{token:admin,method:'DELETE',status:204});
+    await request('/me',{token:aliceToken,status:401});
+    await post('/activate',undefined,{code:fresh.code,password,confirmPassword:password},400);
+    await request(path,{token:admin,method:'PATCH',body:{active:true,permissions:[]},status:404});
+    await post(path+'/invite',admin,{},404);
+    assert.ok(!(await request('/users?q=alice',{token:admin})).rows.some(u=>u.id===resident.id));
+    assert.deepEqual((await request('/leases/'+alice.id+'/ledger?month='+month,{token:admin})).current,before.current);
+    assert.equal((await pool.query('SELECT name FROM hisaab_kitaab.users WHERE id=$1 AND deleted_at IS NOT NULL',[resident.id])).rowCount,1);
+    assert.equal((await pool.query("SELECT id FROM hisaab_kitaab.audit_events WHERE action='user.deleted' AND details->>'id'=$1",[resident.id])).rowCount,1);
+  });
   await request('/organizations/' + first.id, { token: platform, method: 'PATCH', body: { active: false }, status: 204 });
   await request('/me', { token: aliceToken, status: 401 });
   await request('/me', { token: outsider });

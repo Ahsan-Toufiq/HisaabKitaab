@@ -300,7 +300,7 @@ export function registerWorkspace(router, pool) {
     requireAccess(req.user, 'admin');
     const { q, page } = paging.parse(req.query);
     const result = await pool.query(`SELECT id,name,login,role,permissions,active FROM hisaab_kitaab.users
-      WHERE org_id=$1 AND ($2='' OR strpos(lower(name||' '||login),lower($2))>0)
+      WHERE org_id=$1 AND deleted_at IS NULL AND ($2='' OR strpos(lower(name||' '||login),lower($2))>0)
       ORDER BY name,id LIMIT 26 OFFSET $3`, [req.user.org_id, q, (page - 1) * 25]);
     res.json({ rows: result.rows.slice(0, 25), more: result.rowCount > 25 });
   });
@@ -322,11 +322,24 @@ export function registerWorkspace(router, pool) {
     async (db, org, body, id) => {
       const row = required(await db.query(`UPDATE hisaab_kitaab.users SET active=$3,
         permissions=CASE WHEN role='manager' THEN $4 ELSE '{}'::text[] END
-        WHERE org_id=$1 AND id=$2 AND role IN ('manager','resident') RETURNING id`,
+        WHERE org_id=$1 AND id=$2 AND role IN ('manager','resident') AND deleted_at IS NULL RETURNING id`,
       [org, id, body.active, body.permissions]));
       if (!body.active) await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [id]);
       return { event: 'user.updated', details: { id: row.id, ...body } };
     });
+
+  mutation(router, pool, 'delete', '/users/:id', 'admin', z.object({}).optional(), async (db, org, _body, id) => {
+    const target = required(await db.query(
+      'SELECT role,deleted_at FROM hisaab_kitaab.users WHERE org_id=$1 AND id=$2 FOR UPDATE', [org,id]));
+    if (!['manager','resident'].includes(target.role)) throw new HttpError(403, 'Administrator accounts are protected.');
+    if (target.deleted_at) throw new HttpError(404, 'Account already removed.');
+    // Consume credentials in the same order as activation. Keep the actor ID and lease for historical joins.
+    await db.query('DELETE FROM hisaab_kitaab.invitations WHERE user_id=$1', [id]);
+    await db.query(`UPDATE hisaab_kitaab.users SET active=false,deleted_at=now(),password_hash=NULL,permissions='{}'
+      WHERE org_id=$1 AND id=$2 AND role IN ('manager','resident')`, [org,id]);
+    await db.query('DELETE FROM hisaab_kitaab.sessions WHERE user_id=$1', [id]);
+    return {event:'user.deleted',details:{id,role:target.role}};
+  });
 
   mutation(router, pool, 'post', '/users/:id/invite', 'admin', z.object({}), async (db, org, _body, id) => {
     required(await db.query(`SELECT id FROM hisaab_kitaab.users WHERE org_id=$1 AND id=$2

@@ -27,7 +27,8 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
   const [dialog, setDialog] = useState<'new' | 'code' | Organization | Staff>();
   const [details, setDetails] = useState<Invitation>();
   const [mode, setMode] = useState<'manager' | 'resident'>('manager');
-  const close = () => { setDialog(undefined); setDetails(undefined); };
+  const [deleting,setDeleting] = useState(false);
+  const close = () => { setDeleting(false); setDialog(undefined); setDetails(undefined); };
   function invitation(result: Invitation) { setDetails(result); setDialog('code'); refresh(); }
 
   return <section className="wide-page">
@@ -82,7 +83,7 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
         {!platform && (mode === 'resident' ? <LeasePicker token={token}/> : <PermissionFields/>)}
       </EditForm>
     </Dialog>}
-    {dialog && typeof dialog === 'object' && <Dialog title={dialog.name} close={close}>
+    {dialog && typeof dialog === 'object' && !deleting && <Dialog title={dialog.name} close={close}>
       <EditForm submit={async form => {
         const active = value(form, 'active') === 'yes';
         if ('slug' in dialog) await save('/organizations/' + dialog.id, token, 'PATCH', { active });
@@ -96,6 +97,16 @@ export function Accounts({ session, revision, refresh, notify }: ScreenProps) {
         const result = await save<{ code: string }>('/users/' + dialog.id + '/invite', token, 'POST', {});
         invitation({ ...result, login: dialog.login, workspace: session.user.workspace });
       }}><p className="quiet"><KeyRound size={15}/> A fresh code replaces any outstanding invitation.</p></EditForm></div>}
+      {'role' in dialog && ['manager','resident'].includes(dialog.role) && <div className="reset-code"><button className="button account-delete" onClick={()=>setDeleting(true)}>Delete user</button></div>}
+    </Dialog>}
+    {deleting && dialog && typeof dialog==='object' && 'role' in dialog && <Dialog title="Delete user?" close={close}>
+      <EditForm label="Delete user" submit={async()=>{
+        await save('/users/'+dialog.id,token,'DELETE',{});
+        close();refresh();notify('User deleted.');
+      }}>
+        <p>Delete access for <strong>{dialog.name}</strong> ({dialog.login})? This permanently ends their sign-in access and cancels outstanding invitations. Past activity and tenant records are preserved.</p>
+        <button className="button" type="button" onClick={()=>setDeleting(false)}>Cancel</button>
+      </EditForm>
     </Dialog>}
   </section>;
 }
@@ -113,6 +124,7 @@ function LeasePicker({ token }: { token: string }) {
 }
 
 const eventLabels: Record<string, string> = {
+  'user.deleted':'User deleted',
   'utility.rule_created':'Monthly utility rule created','utility.rule_revised':'Monthly utility split revised','utility.schedule_updated':'Monthly schedule updated',
   'identity.saved':'CNIC copy saved','identity.removed':'CNIC copy removed','identity.downloaded':'CNIC copy downloaded',
   'deposit.received':'Security deposit received','deposit.returned':'Security deposit returned',

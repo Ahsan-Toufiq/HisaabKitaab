@@ -333,3 +333,5 @@ button.avatar {border:0;}
 .owner-scroll td:last-child,.owner-scroll th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .owner-link{background:none;border:0;text-align:left;color:#254e71;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:3px}
 .owner-review{display:block;color:#805400;margin-top:.25rem}
+
+.account-delete{color:#8d2932;border-color:#bd9195}
