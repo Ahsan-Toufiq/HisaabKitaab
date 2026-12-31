@@ -51,11 +51,14 @@ export class ApiError extends Error {
 
 export async function request(path: string, token?: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
-  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const cookie=token?.startsWith('cookie:');
+  const firstParty=cookie || path==='/login';
+  if(cookie)headers.set('X-Estate-Context',token!);
+  else if (token) headers.set('Authorization', 'Bearer ' + token);
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   let response: Response;
   try {
-    response = await fetch(base + path, { ...options, headers, credentials: 'omit', cache: 'no-store' });
+    response = await fetch((firstParty?'/api/hk':base) + path, { ...options, headers, credentials: firstParty?'same-origin':'omit', cache: 'no-store' });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'Cannot reach the ledger. Check your connection and try again.');

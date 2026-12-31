@@ -97,6 +97,22 @@ test('HK API isolates workspaces and roles and regenerates current PDFs', { skip
   const workspace = first.workspace;
   const admin = (await post('/login', undefined, { portal: 'workspace', login: adminLogin, password }, 200)).token;
   await post('/login', undefined, { portal: 'platform', login: adminLogin, password }, 401);
+  await t.test('Remembered login is cookie-bound, portal-scoped and revocable',async()=>{
+    const call=(path,options={})=>fetch(base+'/api/hk'+path,options);
+    const response=await call('/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({portal:'workspace',login:adminLogin,password,remember:true})});
+    assert.equal(response.status,200);
+    const cookie=response.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/Secure/);assert.match(cookie,/SameSite=Strict/);assert.match(cookie,/Max-Age=2592000/);
+    const session=await response.json();assert.match(session.token,/^cookie:workspace:[a-f0-9]{32}$/);
+    const headers={Cookie:cookie.split(';')[0],Origin:origin,'X-Estate-Context':session.token};
+    assert.equal((await call('/me',{headers:{Cookie:headers.Cookie}})).status,401);
+    assert.equal((await call('/me',{headers:{...headers,'Sec-Fetch-Site':'cross-site'}})).status,403);
+    assert.equal((await call('/me',{headers})).status,200);
+    const restored=await call('/browser-session',{headers:{...headers,'X-Estate-Context':'cookie:workspace:restore'}});
+    assert.deepEqual(await restored.json(),session);
+    assert.equal((await call('/browser-session',{headers:{...headers,'X-Estate-Context':'cookie:platform:restore'}})).status,204);
+    assert.equal((await call('/logout',{method:'POST',headers})).status,204);
+    assert.equal((await call('/me',{headers})).status,401);
+  });
   const outsider = await login(otherWorkspace, otherLogin);
   assert.equal((await request('/me', { token: admin })).workspace, workspace);
   assert.equal((await request('/me', { token: outsider })).workspace, otherWorkspace);

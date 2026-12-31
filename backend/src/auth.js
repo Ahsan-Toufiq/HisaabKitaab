@@ -33,9 +33,22 @@ export async function limit(pool, key, max) {
   if (result.rows[0].hits > max) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.');
 }
 
+const cookieOptions = {httpOnly:true,secure:true,sameSite:'strict',path:'/'};
+const cookieName = portal => '__Host-estate-' + portal;
+function browserToken(req,portal) {
+  const prefix=cookieName(portal)+'=';
+  const raw=(req.get('cookie')??'').split(';').map(v=>v.trim()).find(v=>v.startsWith(prefix));
+  return credential.safeParse(raw?.slice(prefix.length)).data;
+}
+const contextFor=(portal,token)=>'cookie:'+portal+':'+digest('browser-context:'+token).slice(0,32);
+function requireBrowserRequest(req){
+  const site=req.get('sec-fetch-site');
+  if ((site && site!=='same-origin') || (req.method!=='GET' && !req.get('origin')))
+    throw new HttpError(403,'Open the application to continue.');
+}
 export function registerAuth(router, pool, clientAddress) {
   router.post('/login', async (req, res) => {
-    const body = z.object({ workspace: z.union([slug, z.literal('')]).optional(), portal: z.enum(['workspace', 'platform']).optional(), login, password: z.string().min(1).max(128) }).parse(req.body);
+    const body = z.object({ workspace: z.union([slug, z.literal('')]).optional(), portal: z.enum(['workspace', 'platform']).optional(), remember:z.boolean().default(false), login, password: z.string().min(1).max(128) }).parse(req.body);
     await limit(pool, 'login-ip:' + clientAddress(req), 30);
     await limit(pool, 'login-user:' + body.login, 8);
     const result = await pool.query(`SELECT ${userColumns}, u.password_hash FROM hisaab_kitaab.users u
@@ -47,12 +60,20 @@ export function registerAuth(router, pool, clientAddress) {
     const valid = await verify(user?.password_hash ?? await (dummyHash ??= hashPassword(secret())), body.password);
     if (!user?.password_hash || !valid) throw new HttpError(401, 'The username or password is incorrect for this sign-in page.');
     const token = secret();
-    const inserted = await pool.query(`INSERT INTO hisaab_kitaab.sessions(digest,user_id,expires_at)
-      SELECT $1,id,now()+interval '8 hours' FROM hisaab_kitaab.users WHERE id=$2 AND password_hash=$3`,
-    [digest(token), user.id, user.password_hash]);
-    if (!inserted.rowCount) throw new HttpError(401, 'Sign-in details changed. Try again.');
-    const { password_hash: _hash, ...profile } = user;
-    res.json({ user: profile, token });
+    const portal=user.role==='platform'?'platform':'workspace';
+    const previous=browserToken(req,portal);
+    if(body.remember || previous)requireBrowserRequest(req);
+    await transaction(pool,async db=>{
+      const locked=await db.query('SELECT id FROM hisaab_kitaab.users WHERE id=$1 AND active AND password_hash=$2 FOR UPDATE',[user.id,user.password_hash]);
+      if(!locked.rowCount)throw new HttpError(401,'Sign-in details changed. Try again.');
+      if(previous)await db.query('DELETE FROM hisaab_kitaab.sessions WHERE digest=$1',[digest(previous)]);
+      await db.query(`INSERT INTO hisaab_kitaab.sessions(digest,user_id,expires_at) VALUES($1,$2,now()+$3::interval)`,
+        [digest(token),user.id,body.remember?'30 days':'8 hours']);
+    });
+    if(body.remember)res.cookie(cookieName(portal),token,{...cookieOptions,maxAge:30*86400000});
+    else if(previous)res.clearCookie(cookieName(portal),cookieOptions);
+    const {password_hash:_hash,...profile}=user;
+    res.json({user:profile,token:body.remember?contextFor(portal,token):token});
   });
 
   router.post('/activate', async (req, res) => {
@@ -79,15 +100,32 @@ export function registerAuth(router, pool, clientAddress) {
   });
 
   router.use(async (req, _res, next) => {
-    const parsed = credential.safeParse(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]);
-    if (!parsed.success) throw new HttpError(401, 'Sign in to continue.');
-    req.session = digest(parsed.data);
+    const context=req.get('x-estate-context');
+    const restoring=req.method==='GET' && req.path==='/browser-session';
+    const parts=/^cookie:(platform|workspace):(restore|[a-f0-9]{32})$/.exec(context??'');
+    if(context || restoring){
+      requireBrowserRequest(req);
+      if(!parts || (parts[2]==='restore')!==restoring)throw new HttpError(403,'Invalid session context.');
+      const token=browserToken(req,parts[1]);
+      if(!token && restoring)return _res.sendStatus(204);
+      if(!token || (!restoring && contextFor(parts[1],token)!==context))throw new HttpError(401,'Sign in again.');
+      req.session=digest(token);req.browserPortal=parts[1];req.browserContext=contextFor(parts[1],token);
+    }else{
+      const parsed=credential.safeParse(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]);
+      if(!parsed.success)throw new HttpError(401,'Sign in to continue.');
+      req.session=digest(parsed.data);
+    }
     const result = await pool.query(`SELECT ${userColumns} FROM hisaab_kitaab.sessions s
       JOIN hisaab_kitaab.users u ON u.id=s.user_id
       LEFT JOIN hisaab_kitaab.organizations o ON o.id=u.org_id
       WHERE s.digest=$1 AND s.expires_at>now() AND ${activeUser}`, [req.session]);
-    if (!result.rowCount) throw new HttpError(401, 'Your session has ended. Sign in again.');
+    if (!result.rowCount) {
+      if(req.browserPortal)_res.clearCookie(cookieName(req.browserPortal),cookieOptions);
+      throw new HttpError(401,'Your session has ended. Sign in again.');
+    }
     req.user = result.rows[0];
+    if(req.browserPortal && (req.user.role==='platform')!==(req.browserPortal==='platform'))throw new HttpError(403,'Invalid portal.');
+    if(restoring)return _res.json({user:req.user,token:req.browserContext});
     next();
   });
   router.post('/me/password', async (req, res) => {
@@ -113,6 +151,7 @@ export function registerAuth(router, pool, clientAddress) {
   router.get('/me', (req, res) => res.json(req.user));
   router.post('/logout', async (req, res) => {
     await pool.query('DELETE FROM hisaab_kitaab.sessions WHERE digest=$1', [req.session]);
+    if(req.browserPortal)res.clearCookie(cookieName(req.browserPortal),cookieOptions);
     res.status(204).end();
   });
 }

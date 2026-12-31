@@ -11,6 +11,10 @@ services:
         value: 22.22.2
       - key: VITE_HK_API_BASE
         sync: false
+    routes:
+      - type: rewrite
+        source: /api/hk/*
+        destination: https://endless-escapes.onrender.com/api/hk/*
     headers:
       - path: /*
         name: X-Content-Type-Options

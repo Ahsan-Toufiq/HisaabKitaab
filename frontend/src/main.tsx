@@ -119,8 +119,8 @@ function App(){
   const adminPortal=path==='/admin'||path==='/admin/sign-in';
   const key=adminPortal?platformKey:workspaceKey;
   // The root can resume a platform session when no workspace session is present.
-  const [restoreKey,setRestoreKey]=useState(()=>(path==='/'||path==='/sign-in')&&!stored(workspaceKey)&&stored(platformKey)?platformKey:key);
-  const [savedToken,setSavedToken]=useState(()=>stored(restoreKey));
+  const keyFor=(portal:string)=>portal==='platform'?platformKey:workspaceKey;
+  const [savedToken,setSavedToken]=useState(true);
   const [session,setSession]=useState<Session>();
   const [message,setMessage]=useState<string>();
   const [restoreError,setRestoreError]=useState('');
@@ -131,24 +131,38 @@ function App(){
     return signIn+(target?'?next='+encodeURIComponent(target):'');
   }
   function clearSession(notice?:string){
-    const old=session?.user.role==='platform'?platformKey:session?workspaceKey:restoreKey;
+    const old=session?.user.role==='platform'?platformKey:session?workspaceKey:key;
     try{sessionStorage.removeItem(old)}catch{/* Storage unavailable. */}
-    setSession(undefined);setSavedToken(null);setMessage(notice);setRestoreError('');
-    if(path==='/'&&old===workspaceKey&&stored(platformKey)){
-      setRestoreKey(platformKey);setSavedToken(stored(platformKey));return;
-    }
+    setSession(undefined);setSavedToken(false);setMessage(notice);setRestoreError('');
     navigate(notice?signInPath():signIn,true);
   }
   useEffect(()=>{
     if(!savedToken)return;
     const c=new AbortController();
-    api<Session['user']>('/me',savedToken,{signal:c.signal}).then(user=>{
-      if(c.signal.aborted)return;
-      if((user.role==='platform')!==(restoreKey===platformKey)){clearSession('Please sign in again.');return}
-      setSession({user,token:savedToken});setSavedToken(null);
-    }).catch(error=>{if(!c.signal.aborted){if(error.status===401||error.status===403)clearSession('Your session ended. Sign in again.');else setRestoreError('Your workspace could not be reached.')}});
+    async function restore(){
+      const portals=adminPortal?['platform']:(path==='/'||path==='/sign-in'?['workspace','platform']:['workspace']);
+      let expired=false;
+      for(const portal of portals){
+        const storageKey=keyFor(portal);
+        const token=stored(storageKey);
+        if(token){
+          try{
+            const user=await api<Session['user']>('/me',token,{signal:c.signal});
+            if((user.role==='platform')===(portal==='platform'))return {user,token};
+          }catch(e){if(!(e instanceof Error && 'status' in e && e.status===401))throw e;expired=true}
+          try{sessionStorage.removeItem(storageKey)}catch{/* storage disabled */}
+        }
+        try{
+          const resumed=await api<Session|undefined>('/browser-session','cookie:'+portal+':restore',{signal:c.signal});
+          if(resumed)return resumed;
+        }catch(e){if(!(e instanceof Error && 'status' in e && e.status===401))throw e;expired=true}
+      }
+      if(expired&&!c.signal.aborted)setMessage('Your session ended. Sign in again.');
+    }
+    restore().then(next=>{if(!c.signal.aborted){setSession(next);setSavedToken(false)}})
+      .catch(()=>{if(!c.signal.aborted)setRestoreError('Your workspace could not be reached.')});
     return ()=>c.abort();
-  },[savedToken,restoreKey,attempt]);
+  },[savedToken,attempt]);
   useLayoutEffect(()=>{
     if(savedToken)return;
     if(session){
@@ -168,7 +182,7 @@ function App(){
     {restoreError && <><button onClick={() => {setRestoreError(''); retry(n => n + 1);}}>Try again</button>
       <button onClick={() => clearSession()}>Back to sign in</button></>}</main>;
   return <AuthScreen platform={adminPortal} message={message} onSignIn={next => {
-    try { sessionStorage.setItem(key, next.token); } catch { /* In-memory sign-in still works. */ }
+    try { if(next.token.startsWith('cookie:'))sessionStorage.removeItem(key);else sessionStorage.setItem(key, next.token); } catch { /* In-memory sign-in still works. */ }
     setRestoreError('');
     setSession(next);
   }}/>;

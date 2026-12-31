@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, BookKey, Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import { save, type Session, type SignInDetails } from './api';
+import { api, save, type Session, type SignInDetails } from './api';
 import { Brand, EditForm, Label, value } from './ui';
 
 export function AuthScreen({ onSignIn, message, platform }: { platform: boolean; onSignIn: (session: Session) => void; message?: string }) {
@@ -40,9 +40,15 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
             setDetails(signIn);
             setActivated(true); setMode('login'); setVisible(false);
           } else {
-            onSignIn(await save<Session>('/login', '', 'POST', {
-              portal: platform ? 'platform' : 'workspace', login: value(form, 'login'), password: form.get('password'),
-            }));
+            const result=await save<Session>('/login', '', 'POST', {
+              remember: form.has('remember'), portal: platform ? 'platform' : 'workspace', login: value(form, 'login'), password: form.get('password'),
+            });
+            if(form.has('remember')){
+              const portal=platform?'platform':'workspace';
+              const resumed=await api<Session|undefined>('/browser-session','cookie:'+portal+':restore');
+              if(!resumed || resumed.token!==result.token)throw new Error('Your browser could not keep the session. Allow site cookies or clear “Keep me logged in” and sign in again.');
+            }
+            onSignIn(result);
           }
         }}>
           {mode === 'activate' ? <Label title="Invitation code"><input name="code" autoComplete="one-time-code" minLength={43} maxLength={43} required/></Label>
@@ -59,6 +65,7 @@ export function AuthScreen({ onSignIn, message, platform }: { platform: boolean;
               aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
           </div>
           {mode === 'activate' && <Label title="Confirm password"><input name="confirmPassword" type={visible ? 'text' : 'password'} autoComplete="new-password" minLength={10} maxLength={128} required/></Label>}
+          {mode==='login' && <label><input type="checkbox" name="remember"/> Keep me logged in</label>}
         </EditForm>
         {mode === 'login' ? <div className="first-time">
           <span>First time signing in?</span>
