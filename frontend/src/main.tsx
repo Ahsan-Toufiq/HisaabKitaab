@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import {allowed,clean,destination,paths,returnPath,type Tab} from './routes';
+import { useEffect, useState, useLayoutEffect, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LayoutDashboard, BookOpen, Building2, CalendarDays, Check, ClipboardList, LogOut, ReceiptText, Users } from 'lucide-react';
 import '@fontsource-variable/manrope';
@@ -26,25 +27,16 @@ const tabs = [
 
 function Workspace({ session, logout }: { session: Session; logout: (message?: string) => void }) {
   const { user, token } = session;
-  const allowedTabs = tabs.filter(item => {
-    if (user.role === 'platform') return item.id === 'accounts';
-    if (user.role === 'resident') return item.id === 'dashboard' || item.id === 'ledger';
-    return user.role === 'admin' || (item.id !== 'accounts' && item.id !== 'audit');
-  });
-  const tabKey = 'estate.tab.' + user.id;
-  const [tab, changeTab] = useState<(typeof tabs)[number]['id']>(() => {
-    try {
-      return allowedTabs.find(item => item.id === sessionStorage.getItem(tabKey))?.id ?? allowedTabs[0].id;
-    } catch { return allowedTabs[0].id; }
-  });
-  useEffect(() => {
-    try { sessionStorage.setItem(tabKey, tab); } catch { /* Storage can be disabled. */ }
-  }, [tabKey, tab]);
+  const route=useLocation();
+  const allowedTabs=tabs.filter(item=>allowed(user,item.id));
+  const tab=allowedTabs.find(item=>paths[item.id]===clean(route.split('?')[0]))?.id??allowedTabs[0].id;
+  function changeTab(next:Tab){navigate(paths[next])}
   const [direction, setDirection] = useState<'forward' | 'back' | 'open'>('open');
   const [period, setPeriod] = useState(monthNow);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [ledgerLease,setLedgerLease]=useState<string>();
+  useEffect(()=>{const reset=()=>{setLedgerLease(undefined);setPeriod(monthNow())};window.addEventListener('popstate',reset);return ()=>window.removeEventListener('popstate',reset)},[]);
   const [toast, notify] = useState('');
   const platform = user.role === 'platform';
   const resident = user.role === 'resident';
@@ -65,8 +57,8 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
       <div className="workspace-brand"><Brand/><span className="workspace-divider"/><span className="organization">{user.organization || 'Platform administration'}</span></div>
       <div className="profile"><button className="avatar" type="button" aria-label="Profile – change password" title="Change password" onClick={() => setPasswordOpen(true)}>{initials(user.name)}</button><div><strong>{user.name}</strong>
         <small>{({ admin: 'Landlord', manager: 'Property manager', resident: 'Resident', platform: 'Platform owner' })[user.role]}</small></div>
-        <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => {
-          logout(); void api('/logout', token, { method: 'POST' }).catch(() => {});
+        <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => {
+          try {await api('/logout',token,{method:'POST'});logout()} catch(error){if(error instanceof Error && 'status' in error && error.status===401)logout();else notify('Sign-out could not be confirmed. Please try again.')}
         }}><LogOut size={18}/></button>
       </div>
     </header>
@@ -109,39 +101,73 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   </div>;
 }
 
-function App() {
-  const platform = /^\/admin(?:\.html|\/)?$/.test(window.location.pathname);
-  const [session, setSession] = useState<Session>();
-  const [message, setMessage] = useState<string>();
-  const key = platform ? 'estate.platform.session' : 'estate.workspace.session';
-  const [savedToken, setSavedToken] = useState(() => {
-    try { return sessionStorage.getItem(key); } catch { return null; }
-  });
-  const [restoreError, setRestoreError] = useState('');
-  const [attempt, retry] = useState(0);
-  function clearSession(notice?: string) {
-    try { sessionStorage.removeItem(key); } catch { /* Storage can be disabled. */ }
-    setSavedToken(null);
-    setSession(undefined);
-    setMessage(notice);
+function navigate(path:string,replace=false){
+  if(location.pathname+location.search===path)return;
+  if(replace)history.replaceState(null,'',path);else history.pushState(null,'',path);
+  window.dispatchEvent(new Event('estate-route'));
+}
+function subscribe(change:()=>void){
+  window.addEventListener('estate-route',change);window.addEventListener('popstate',change);
+  return ()=>{window.removeEventListener('estate-route',change);window.removeEventListener('popstate',change)};
+}
+function useLocation(){return useSyncExternalStore(subscribe,()=>location.pathname+location.search)}
+const workspaceKey='estate.workspace.session',platformKey='estate.platform.session';
+function stored(key:string){try{return sessionStorage.getItem(key)}catch{return null}}
+function App(){
+  const route=useLocation();
+  const path=clean(route.split('?')[0]);
+  const adminPortal=path==='/admin'||path==='/admin/sign-in';
+  const key=adminPortal?platformKey:workspaceKey;
+  // The root can resume a platform session when no workspace session is present.
+  const [restoreKey,setRestoreKey]=useState(()=>(path==='/'||path==='/sign-in')&&!stored(workspaceKey)&&stored(platformKey)?platformKey:key);
+  const [savedToken,setSavedToken]=useState(()=>stored(restoreKey));
+  const [session,setSession]=useState<Session>();
+  const [message,setMessage]=useState<string>();
+  const [restoreError,setRestoreError]=useState('');
+  const [attempt,retry]=useState(0);
+  const signIn=adminPortal?'/admin/sign-in':'/sign-in';
+  function signInPath(){
+    const target=Object.values(paths).find(p=>p===path);
+    return signIn+(target?'?next='+encodeURIComponent(target):'');
   }
-  useEffect(() => {
-    if (!savedToken) return;
-    const controller = new AbortController();
-    api<Session['user']>('/me', savedToken, {signal: controller.signal}).then(user => {
-      if (!controller.signal.aborted) setSession({user, token: savedToken});
-    }).catch(error => {
-      if (controller.signal.aborted) return;
-      if (error.status === 401 || error.status === 403) clearSession('Your session ended. Sign in again.');
-      else setRestoreError('Your workspace could not be reached.');
-    });
-    return () => controller.abort();
-  }, [savedToken, attempt]);
-  if (session) return <Workspace session={session} logout={clearSession}/>;
+  function clearSession(notice?:string){
+    const old=session?.user.role==='platform'?platformKey:session?workspaceKey:restoreKey;
+    try{sessionStorage.removeItem(old)}catch{/* Storage unavailable. */}
+    setSession(undefined);setSavedToken(null);setMessage(notice);setRestoreError('');
+    if(path==='/'&&old===workspaceKey&&stored(platformKey)){
+      setRestoreKey(platformKey);setSavedToken(stored(platformKey));return;
+    }
+    navigate(notice?signInPath():signIn,true);
+  }
+  useEffect(()=>{
+    if(!savedToken)return;
+    const c=new AbortController();
+    api<Session['user']>('/me',savedToken,{signal:c.signal}).then(user=>{
+      if(c.signal.aborted)return;
+      if((user.role==='platform')!==(restoreKey===platformKey)){clearSession('Please sign in again.');return}
+      setSession({user,token:savedToken});setSavedToken(null);
+    }).catch(error=>{if(!c.signal.aborted){if(error.status===401||error.status===403)clearSession('Your session ended. Sign in again.');else setRestoreError('Your workspace could not be reached.')}});
+    return ()=>c.abort();
+  },[savedToken,restoreKey,attempt]);
+  useLayoutEffect(()=>{
+    if(savedToken)return;
+    if(session){
+      const target=destination(session.user,path===signIn?returnPath(location.search)??'/':path);
+      if(path!==target||location.pathname!==target)navigate(target,true);
+    }else if(path!==signIn)navigate(signInPath(),true);
+  },[route,session,savedToken]);
+  useEffect(()=>{
+    if(!session)return;
+    const expired=(e:Event)=>{if((e as CustomEvent).detail===session.token)clearSession('Your session ended. Sign in again.')};
+    window.addEventListener('estate-session-ended',expired);
+    return ()=>window.removeEventListener('estate-session-ended',expired);
+  },[session,route]);
+  if(session && destination(session.user,path)!==path)return <main className="workspace-main" role="status">Opening your workspace…</main>;
+  if(session)return <Workspace session={session} logout={clearSession}/>;
   if (savedToken) return <main className="workspace-main"><p role="status">{restoreError || 'Opening your workspace…'}</p>
     {restoreError && <><button onClick={() => {setRestoreError(''); retry(n => n + 1);}}>Try again</button>
       <button onClick={() => clearSession()}>Back to sign in</button></>}</main>;
-  return <AuthScreen platform={platform} message={message} onSignIn={next => {
+  return <AuthScreen platform={adminPortal} message={message} onSignIn={next => {
     try { sessionStorage.setItem(key, next.token); } catch { /* In-memory sign-in still works. */ }
     setRestoreError('');
     setSession(next);

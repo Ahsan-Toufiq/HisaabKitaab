@@ -60,6 +60,7 @@ export async function request(path: string, token?: string, options: RequestInit
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'Cannot reach the ledger. Check your connection and try again.');
   }
+  if (response.status===401 && token) window.dispatchEvent(new CustomEvent('estate-session-ended',{detail:token}));
   if (!response.ok) {
     const details = await response.json().catch(() => null);
     throw new ApiError(response.status, details?.error ?? 'The ledger could not complete that request.');
